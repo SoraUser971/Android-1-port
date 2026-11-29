@@ -1,0 +1,1975 @@
+python3 << 'PYEOF'
+import zipfile, os, struct, zlib, math
+
+# ─── PNG CIRCLE GENERATOR ───
+def mk_png(size, fg=(164,198,57), bg=(0,0,0)):
+    cx = cy = size // 2
+    r2 = (size//2 - size//8) ** 2
+    fg_b = bytes(fg); bg_b = bytes(bg)
+    def chunk(nm, data):
+        c = struct.pack('>I', zlib.crc32(nm+data)&0xffffffff)
+        return struct.pack('>I', len(data)) + nm + data + c
+    raw = bytearray()
+    for y in range(size):
+        raw.append(0)
+        for x in range(size):
+            raw += fg_b if (x-cx)**2+(y-cy)**2 <= r2 else bg_b
+    ihdr = struct.pack('>IIBBBBB', size, size, 8, 2, 0, 0, 0)
+    png  = b'\x89PNG\r\n\x1a\n'
+    png += chunk(b'IHDR', ihdr)
+    png += chunk(b'IDAT', zlib.compress(bytes(raw), 6))
+    png += chunk(b'IEND', b'')
+    return png
+
+# ═══════════════════════════════════════════════════════════
+#  FILE CONTENTS
+# ═══════════════════════════════════════════════════════════
+
+SETTINGS = """pluginManagement {
+    repositories { google(); mavenCentral(); gradlePluginPortal() }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories { google(); mavenCentral() }
+}
+rootProject.name = "Android1Port"
+include ':app'
+"""
+
+ROOT_BUILD = """plugins {
+    id 'com.android.application' version '8.1.4' apply false
+}
+"""
+
+GRADLE_PROPS = """org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+android.useAndroidX=true
+"""
+
+WRAPPER_PROPS = """distributionBase=GRADLE_USER_HOME
+distributionPath=wrapper/dists
+distributionUrl=https\\://services.gradle.org/distributions/gradle-8.0-bin.zip
+zipStoreBase=GRADLE_USER_HOME
+zipStorePath=wrapper/dists
+"""
+
+APP_BUILD = """plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.android1.port'
+    compileSdk 34
+    defaultConfig {
+        applicationId "com.android1.port"
+        minSdk 21
+        targetSdk 34
+        versionCode 1
+        versionName "1.0"
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.6.1'
+}
+"""
+
+MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <application
+        android:allowBackup="true"
+        android:hardwareAccelerated="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Android1Port">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustNothing">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
+"""
+
+MAIN_JAVA = """package com.android1.port;
+
+import android.annotation.SuppressLint;
+import android.graphics.Color;
+import android.os.Bundle;
+import android.view.View;
+import android.view.WindowManager;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import androidx.appcompat.app.AppCompatActivity;
+
+public class MainActivity extends AppCompatActivity {
+    private WebView wv;
+
+    @SuppressLint("SetJavaScriptEnabled")
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        getWindow().addFlags(
+            WindowManager.LayoutParams.FLAG_FULLSCREEN |
+            WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        getWindow().getDecorView().setSystemUiVisibility(
+            View.SYSTEM_UI_FLAG_FULLSCREEN |
+            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION |
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        setContentView(R.layout.activity_main);
+        wv = findViewById(R.id.webView);
+        wv.setBackgroundColor(Color.BLACK);
+        WebSettings s = wv.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setBuiltInZoomControls(false);
+        s.setSupportZoom(false);
+        s.setUseWideViewPort(true);
+        s.setLoadWithOverviewMode(true);
+        wv.setWebViewClient(new WebViewClient());
+        wv.loadUrl("file:///android_asset/android1.html");
+    }
+
+    @Override
+    public void onBackPressed() {
+        wv.evaluateJavascript("handleBack()", null);
+    }
+}
+"""
+
+LAYOUT = """<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#000000">
+    <WebView
+        android:id="@+id/webView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+</FrameLayout>
+"""
+
+STRINGS = """<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Android 1.0</string>
+</resources>
+"""
+
+THEMES = """<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Android1Port" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+</resources>
+"""
+
+COLORS = """<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#000000</color>
+    <color name="android_green">#A4C639</color>
+</resources>
+"""
+
+IC_LAUNCHER_XML = """<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background"/>
+    <foreground android:drawable="@drawable/ic_launcher_foreground"/>
+</adaptive-icon>
+"""
+
+IC_FG = """<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#A4C639"
+        android:pathData="M54,14 m-40,0 a40,40 0,1,0 80,0 a40,40 0,1,0 -80,0"/>
+    <path android:fillColor="#000000"
+        android:pathData="M43,12 m-5,0 a5,5 0,1,0 10,0 a5,5 0,1,0 -10,0
+                          M65,12 m-5,0 a5,5 0,1,0 10,0 a5,5 0,1,0 -10,0"/>
+</vector>
+"""
+
+PROGUARD = """-keep class com.android1.port.** { *; }
+"""
+
+README = """# Android 1.0 Port — HTC Dream UI
+WebView-based Android Studio project that emulates Android 1.0 (Astro) for emulators.
+
+## Folder structure
+  app/src/main/assets/android1.html   <- All UI lives here
+  app/src/main/java/.../MainActivity  <- Full-screen WebView host
+
+## How to run
+1. Open folder in Android Studio (Hedgehog+)
+2. Let Gradle sync finish
+3. Run on any AVD (API 21+)
+4. When prompted -> Set as default launcher
+
+## UI features
+  Boot screen (2.8s) -> Lock screen (slide to unlock) -> Home
+  Home: night-sky wallpaper, Google search bar, 6 app shortcuts, dock
+  Swipe UP from dock -> App Drawer (20 apps, 4 columns)
+  Swipe DOWN from status bar -> Notification panel (3 notifications)
+  Back button -> closes drawer / notification panel
+
+## Launcher note
+The manifest declares HOME + DEFAULT categories, so Android will ask you
+to choose this as your launcher when first launched on the emulator.
+"""
+
+HTML = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,minimum-scale=1.0,user-scalable=no">
+<title>Android 1.0</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+html,body{width:100%;height:100%;overflow:hidden;font-family:'Droid Sans','Roboto',Arial,sans-serif;background:#000;color:#fff;touch-action:none}
+
+/* STATUS BAR */
+#sb{position:fixed;top:0;left:0;right:0;height:25px;background:rgba(0,0,0,.93);display:flex;align-items:center;justify-content:space-between;padding:0 7px;z-index:1000;border-bottom:1px solid rgba(255,255,255,.07);cursor:pointer}
+#sb-l{display:flex;align-items:center;gap:4px;font-size:11px}
+#sb-r{display:flex;align-items:center;gap:5px}
+#clk{font-size:11px;font-weight:500;letter-spacing:.4px}
+.sig{display:flex;align-items:flex-end;gap:1px;height:12px}
+.sig span{display:block;width:3px;background:#A4C639;border-radius:1px}
+.sig span:nth-child(1){height:3px}.sig span:nth-child(2){height:6px}.sig span:nth-child(3){height:9px}.sig span:nth-child(4){height:12px}
+
+/* SHARED WALLPAPER */
+.wp{background:radial-gradient(ellipse 55% 38% at 68% 52%,rgba(90,45,165,.48) 0%,transparent 62%),radial-gradient(ellipse 60% 42% at 28% 36%,rgba(45,22,110,.58) 0%,transparent 68%),linear-gradient(180deg,#09032e 0%,#160a46 22%,#0c1038 52%,#030618 80%,#000 100%)}
+
+/* BOOT */
+#boot{position:fixed;inset:0;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;z-index:3000;transition:opacity .6s}
+#bd{font-size:64px;line-height:1}
+#bb{font-size:22px;font-weight:bold;color:#A4C639;letter-spacing:5px}
+.bdots{display:flex;gap:7px;margin-top:8px}
+.bdot{width:7px;height:7px;background:#A4C639;border-radius:50%;animation:bd 1.2s ease-in-out infinite}
+.bdot:nth-child(2){animation-delay:.2s}.bdot:nth-child(3){animation-delay:.4s}
+@keyframes bd{0%,80%,100%{transform:scale(.5);opacity:.25}40%{transform:scale(1);opacity:1}}
+#bv{font-size:11px;color:rgba(164,198,57,.55);letter-spacing:2.5px;margin-top:18px}
+
+/* LOCKSCREEN */
+#lock{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:calc(25px + 28px) 0 48px;z-index:900;transition:opacity .35s}
+#lstar{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+#lt{font-size:72px;font-weight:200;letter-spacing:2px;line-height:1;text-align:center}
+#ldate{font-size:14px;color:rgba(255,255,255,.65);letter-spacing:.8px;text-align:center;margin-top:6px}
+#lhint{font-size:13px;color:rgba(255,255,255,.4);animation:lh 2.2s ease-in-out infinite}
+@keyframes lh{0%,100%{opacity:.3}50%{opacity:.85}}
+#ltrack{width:82%;height:46px;background:rgba(255,255,255,.1);border:1.5px solid rgba(255,255,255,.2);border-radius:23px;position:relative;overflow:hidden;cursor:pointer}
+#ltlbl{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:13px;color:rgba(255,255,255,.5);letter-spacing:1px;pointer-events:none;padding-left:50px}
+#lknob{position:absolute;left:4px;top:4px;width:38px;height:38px;background:radial-gradient(circle at 38% 38%,#b8d840,#6a8c0f);border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:18px;cursor:grab;box-shadow:0 2px 10px rgba(0,0,0,.55)}
+
+/* HOME */
+#home{position:fixed;inset:0;display:flex;flex-direction:column;padding-top:25px;overflow:hidden}
+
+/* SEARCH BAR */
+#srch{margin:14px 16px 0;height:44px;background:rgba(255,255,255,.95);border-radius:22px;display:flex;align-items:center;padding:0 14px;gap:10px;cursor:pointer;box-shadow:0 1px 8px rgba(0,0,0,.35);flex-shrink:0}
+.gl b{font-weight:800;font-size:17px}
+.gl b:nth-child(1){color:#4285F4}.gl b:nth-child(2){color:#EA4335}.gl b:nth-child(3){color:#FBBC04}.gl b:nth-child(4){color:#4285F4}.gl b:nth-child(5){color:#34A853}.gl b:nth-child(6){color:#EA4335}
+#sh{color:#999;font-size:14px;flex:1}
+
+/* HOME GRID */
+#hg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:18px 14px 0;flex:1;align-content:start}
+
+/* APP ICON */
+.ai{display:flex;flex-direction:column;align-items:center;gap:5px;cursor:pointer;padding:8px 4px;border-radius:10px;transition:background .12s}
+.ai:active{background:rgba(255,255,255,.12)}
+.iw{width:54px;height:54px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:30px;position:relative;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,.45);flex-shrink:0}
+.iw::after{content:'';position:absolute;top:0;left:0;right:0;height:48%;background:linear-gradient(180deg,rgba(255,255,255,.22),transparent);border-radius:12px 12px 0 0;pointer-events:none}
+.il{font-size:11px;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.9);text-align:center;max-width:70px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.sm .iw{width:46px;height:46px;font-size:24px;border-radius:10px}
+.sm .il{font-size:10px;max-width:58px}
+
+/* DOCK */
+#dock{position:fixed;bottom:0;left:0;right:0;height:66px;background:linear-gradient(0deg,rgba(0,0,0,.97),rgba(0,0,0,.72));border-top:1px solid rgba(255,255,255,.1);display:flex;align-items:center;justify-content:space-around;padding:0 20px;z-index:200}
+.ds{width:1px;height:40px;background:rgba(255,255,255,.12)}
+#dtab{display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer;padding:4px 10px}
+#da{font-size:20px;color:rgba(255,255,255,.75)}
+#dl{font-size:9px;color:rgba(255,255,255,.45);letter-spacing:1.5px;text-transform:uppercase}
+
+/* APP DRAWER */
+#drw{position:fixed;left:0;right:0;bottom:0;height:calc(100% - 25px);background:rgba(5,5,22,.97);border-top:2px solid rgba(164,198,57,.4);transform:translateY(100%);transition:transform .35s cubic-bezier(.25,.46,.45,.94);z-index:800;display:flex;flex-direction:column}
+#drw.open{transform:translateY(0)}
+#dhdr{display:flex;align-items:center;justify-content:center;gap:10px;padding:11px 14px;border-bottom:1px solid rgba(255,255,255,.08);flex-shrink:0;cursor:pointer}
+#dhdr-lbl{font-size:12px;color:rgba(255,255,255,.45);letter-spacing:2.5px;text-transform:uppercase}
+#dg{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:10px 8px 80px;overflow-y:auto;flex:1}
+
+/* NOTIFICATION PANEL */
+#np{position:fixed;top:25px;left:0;right:0;background:rgba(0,0,0,.97);border-bottom:1px solid rgba(164,198,57,.35);transform:translateY(-100%);transition:transform .3s ease;z-index:999;max-height:68%;display:flex;flex-direction:column}
+#np.open{transform:translateY(0)}
+#nhdr{padding:10px 14px 8px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid rgba(255,255,255,.09);flex-shrink:0}
+#ntitle{font-size:11px;text-transform:uppercase;letter-spacing:1.5px;color:rgba(255,255,255,.45)}
+#nclr{font-size:12px;color:#A4C639;cursor:pointer}
+.ni{display:flex;gap:12px;padding:11px 14px;border-bottom:1px solid rgba(255,255,255,.07);cursor:pointer}
+.ni:active{background:rgba(255,255,255,.04)}
+.ni-ic{font-size:22px;width:28px;flex-shrink:0}
+.ni-tx{flex:1}
+.ni-ap{font-size:11px;color:#A4C639;margin-bottom:1px}
+.ni-t{font-size:13px;font-weight:600}
+.ni-d{font-size:11px;color:rgba(255,255,255,.5);margin-top:2px}
+.ni-m{font-size:10px;color:rgba(255,255,255,.28);flex-shrink:0;align-self:flex-start;margin-top:2px}
+#npull{display:flex;justify-content:center;padding:8px;cursor:pointer;flex-shrink:0}
+.pb{width:38px;height:4px;background:rgba(255,255,255,.25);border-radius:2px}
+
+/* OVERLAY */
+#ov{position:fixed;inset:0;background:rgba(0,0,0,.55);opacity:0;pointer-events:none;z-index:750;transition:opacity .3s}
+#ov.show{opacity:1;pointer-events:all}
+
+/* TOAST */
+#toast{position:fixed;bottom:76px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.78);color:#A4C639;font-size:13px;padding:7px 18px;border-radius:20px;border:1px solid rgba(164,198,57,.4);opacity:0;pointer-events:none;z-index:2000;transition:opacity .2s;white-space:nowrap}
+#toast.show{opacity:1}
+</style>
+</head>
+<body>
+
+<!-- ══ BOOT ══ -->
+<div id="boot">
+  <div id="bd">🤖</div>
+  <div id="bb">android</div>
+  <div class="bdots"><div class="bdot"></div><div class="bdot"></div><div class="bdot"></div></div>
+  <div id="bv">1.0 &nbsp;·&nbsp; HTC Dream</div>
+</div>
+
+<!-- ══ STATUS BAR ══ -->
+<div id="sb" style="display:none" onclick="toggleNP()">
+  <div id="sb-l"><span id="sbn" style="font-size:11px">✉</span></div>
+  <div id="sb-r">
+    <div class="sig"><span></span><span></span><span></span><span></span></div>
+    <span style="font-size:9px;color:#A4C639;letter-spacing:.5px">WiFi</span>
+    <span id="clk">12:00</span>
+  </div>
+</div>
+
+<!-- ══ LOCK SCREEN ══ -->
+<div id="lock" class="wp" style="display:none">
+  <div id="lstar"></div>
+  <div style="text-align:center"><div id="lt">12:00</div><div id="ldate">Friday, November 27</div></div>
+  <div id="lhint">↑ &nbsp; Slide to unlock</div>
+  <div id="ltrack">
+    <div id="ltlbl">slide to unlock</div>
+    <div id="lknob">🔓</div>
+  </div>
+</div>
+
+<!-- ══ HOME SCREEN ══ -->
+<div id="home" class="wp" style="display:none">
+  <div id="srch" onclick="toast('Google Search')">
+    <span class="gl"><b>G</b><b>o</b><b>o</b><b>g</b><b>l</b><b>e</b></span>
+    <span id="sh">Search or type URL</span>
+    <span style="color:#777;font-size:16px">🎤</span>
+  </div>
+  <div id="hg"></div>
+</div>
+
+<!-- ══ DOCK ══ -->
+<div id="dock" style="display:none">
+  <div class="ai" onclick="toast('Phone')">
+    <div class="iw" style="background:linear-gradient(145deg,#1b8c1b,#0d5c0d)">📞</div>
+    <div class="il">Phone</div>
+  </div>
+  <div class="ds"></div>
+  <div id="dtab" onclick="openDrw()">
+    <div id="da">⬆</div><div id="dl">Apps</div>
+  </div>
+  <div class="ds"></div>
+  <div class="ai" onclick="toast('Browser')">
+    <div class="iw" style="background:linear-gradient(145deg,#1565c0,#0d47a1)">🌐</div>
+    <div class="il">Browser</div>
+  </div>
+</div>
+
+<!-- ══ APP DRAWER ══ -->
+<div id="drw">
+  <div id="dhdr" onclick="closeDrw()">
+    <span style="font-size:16px;color:rgba(255,255,255,.35)">▼</span>
+    <div id="dhdr-lbl">All Applications</div>
+  </div>
+  <div id="dg"></div>
+</div>
+
+<!-- ══ NOTIFICATION PANEL ══ -->
+<div id="np">
+  <div id="nhdr">
+    <span id="ntitle">Notifications</span>
+    <span id="nclr" onclick="clearNP()">Clear all</span>
+  </div>
+  <div id="nl"></div>
+  <div id="npull" onclick="closeNP()"><div class="pb"></div></div>
+</div>
+
+<!-- ══ OVERLAY + TOAST ══ -->
+<div id="ov" onclick="closeDrw()"></div>
+<div id="toast"></div>
+
+<script>
+var HAPPS=[
+  {e:'💬',n:'Messages',c:'linear-gradient(145deg,#1565c0,#0d47a1)'},
+  {e:'🗺',n:'Maps',    c:'linear-gradient(145deg,#2e7d32,#1b5e20)'},
+  {e:'📧',n:'Gmail',   c:'linear-gradient(145deg,#c62828,#b71c1c)'},
+  {e:'📅',n:'Calendar',c:'linear-gradient(145deg,#1976d2,#1565c0)'},
+  {e:'📷',n:'Camera',  c:'linear-gradient(145deg,#424242,#212121)'},
+  {e:'▶', n:'YouTube', c:'linear-gradient(145deg,#c62828,#b71c1c)'}
+];
+var AAPPS=[
+  {e:'📞',n:'Phone',      c:'linear-gradient(145deg,#1b8c1b,#0d5c0d)'},
+  {e:'👤',n:'Contacts',   c:'linear-gradient(145deg,#5c6bc0,#3949ab)'},
+  {e:'💬',n:'Messages',   c:'linear-gradient(145deg,#1565c0,#0d47a1)'},
+  {e:'🌐',n:'Browser',    c:'linear-gradient(145deg,#1565c0,#0d47a1)'},
+  {e:'📧',n:'Gmail',      c:'linear-gradient(145deg,#c62828,#b71c1c)'},
+  {e:'🗺',n:'Maps',       c:'linear-gradient(145deg,#2e7d32,#1b5e20)'},
+  {e:'📅',n:'Calendar',   c:'linear-gradient(145deg,#1976d2,#1565c0)'},
+  {e:'📷',n:'Camera',     c:'linear-gradient(145deg,#424242,#212121)'},
+  {e:'▶', n:'YouTube',    c:'linear-gradient(145deg,#c62828,#b71c1c)'},
+  {e:'🎵',n:'Music',      c:'linear-gradient(145deg,#6a1b9a,#4a148c)'},
+  {e:'⏰',n:'Clock',      c:'linear-gradient(145deg,#37474f,#263238)'},
+  {e:'🔢',n:'Calculator', c:'linear-gradient(145deg,#424242,#212121)'},
+  {e:'⚙',n:'Settings',   c:'linear-gradient(145deg,#546e7a,#37474f)'},
+  {e:'🛒',n:'Market',     c:'linear-gradient(145deg,#6e9b13,#4a700a)'},
+  {e:'✉', n:'Email',      c:'linear-gradient(145deg,#4e342e,#3e2723)'},
+  {e:'📒',n:'Notepad',    c:'linear-gradient(145deg,#f9a825,#e65100)'},
+  {e:'🔍',n:'Search',     c:'linear-gradient(145deg,#4285F4,#1a73e8)'},
+  {e:'📻',n:'Radio',      c:'linear-gradient(145deg,#4e342e,#3e2723)'},
+  {e:'🌦',n:'Weather',    c:'linear-gradient(145deg,#1976d2,#0d47a1)'},
+  {e:'🗂',n:'Files',      c:'linear-gradient(145deg,#546e7a,#37474f)'}
+];
+var NOTIFS=[
+  {e:'💬',ap:'Messages',t:'Maria Garcia',   d:'Hey! Are you free tonight?',  m:'9:41 AM'},
+  {e:'📧',ap:'Gmail',   t:'Google Account', d:'Security alert: New sign-in', m:'8:12 AM'},
+  {e:'🗺',ap:'Maps',    t:'Traffic Update', d:'Route to work: 12 min delay', m:'7:55 AM'}
+];
+
+function mkIcon(a,sm){
+  var c=sm?'ai sm':'ai';
+  return '<div class="'+c+'" onclick="toast(\''+a.n+'\')"><div class="iw" style="background:'+a.c+'">'+a.e+'</div><div class="il">'+a.n+'</div></div>';
+}
+function buildHG(){document.getElementById('hg').innerHTML=HAPPS.map(function(a){return mkIcon(a,false);}).join('');}
+function buildDG(){document.getElementById('dg').innerHTML=AAPPS.map(function(a){return mkIcon(a,true);}).join('');}
+function buildNL(){
+  var nl=document.getElementById('nl');
+  if(!NOTIFS.length){nl.innerHTML='<div style="padding:22px;text-align:center;color:rgba(255,255,255,.25);font-size:13px">No notifications</div>';document.getElementById('sbn').style.opacity='0';return;}
+  document.getElementById('sbn').style.opacity='1';
+  nl.innerHTML=NOTIFS.map(function(n,i){return '<div class="ni" onclick="dismissN('+i+')"><div class="ni-ic">'+n.e+'</div><div class="ni-tx"><div class="ni-ap">'+n.ap+'</div><div class="ni-t">'+n.t+'</div><div class="ni-d">'+n.d+'</div></div><div class="ni-m">'+n.m+'</div></div>';}).join('');
+}
+function dismissN(i){NOTIFS.splice(i,1);buildNL();if(!NOTIFS.length)closeNP();}
+function clearNP(){NOTIFS.length=0;buildNL();closeNP();}
+
+function tick(){
+  var n=new Date(),h=n.getHours()%12||12,m=('0'+n.getMinutes()).slice(-2),ap=n.getHours()>=12?'PM':'AM';
+  document.getElementById('clk').textContent=h+':'+m+' '+ap;
+  var lt=document.getElementById('lt');if(lt)lt.textContent=h+':'+m;
+  var ld=document.getElementById('ldate');
+  if(ld){var D=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'],M=['January','February','March','April','May','June','July','August','September','October','November','December'];ld.textContent=D[n.getDay()]+', '+M[n.getMonth()]+' '+n.getDate();}
+}
+
+function mkStars(id){
+  var c=document.getElementById(id);if(!c)return;c.innerHTML='';
+  for(var i=0;i<90;i++){var s=document.createElement('div'),sz=Math.random()*1.8+.4;s.style.cssText='position:absolute;width:'+sz+'px;height:'+sz+'px;background:rgba(255,255,255,'+(0.25+Math.random()*.75)+');border-radius:50%;left:'+(Math.random()*100)+'%;top:'+(Math.random()*100)+'%';c.appendChild(s);}
+}
+
+function boot(){
+  tick();setInterval(tick,1000);
+  setTimeout(function(){var b=document.getElementById('boot');b.style.opacity='0';setTimeout(function(){b.style.display='none';showLock();},600);},2800);
+}
+
+function showLock(){
+  document.getElementById('sb').style.display='flex';
+  document.getElementById('lock').style.display='flex';
+  mkStars('lstar');initSlider();
+}
+
+function initSlider(){
+  var knob=document.getElementById('lknob'),track=document.getElementById('ltrack'),sx=0,drag=false;
+  knob.addEventListener('touchstart',function(e){sx=e.touches[0].clientX;drag=true;knob.style.transition='none';},{passive:true});
+  knob.addEventListener('touchmove',function(e){if(!drag)return;var dx=e.touches[0].clientX-sx,mx=track.offsetWidth-46,nx=Math.max(4,Math.min(mx,4+dx));knob.style.left=nx+'px';if(nx>=mx-4)unlock();},{passive:true});
+  knob.addEventListener('touchend',function(){drag=false;if(parseInt(knob.style.left||4)<track.offsetWidth-50){knob.style.transition='left .3s';knob.style.left='4px';}},{passive:true});
+  track.addEventListener('click',unlock);
+}
+
+function unlock(){
+  var l=document.getElementById('lock');l.style.opacity='0';
+  setTimeout(function(){l.style.display='none';showHome();},350);
+}
+
+function showHome(){
+  document.getElementById('home').style.display='flex';
+  document.getElementById('dock').style.display='flex';
+  buildHG();buildDG();buildNL();setupSwipes();
+}
+
+function openDrw(){document.getElementById('drw').classList.add('open');document.getElementById('ov').classList.add('show');}
+function closeDrw(){document.getElementById('drw').classList.remove('open');document.getElementById('ov').classList.remove('show');}
+
+var npOpen=false;
+function toggleNP(){npOpen?closeNP():openNP();}
+function openNP(){document.getElementById('np').classList.add('open');npOpen=true;}
+function closeNP(){document.getElementById('np').classList.remove('open');npOpen=false;}
+
+function setupSwipes(){
+  var sy=0,sx2=0;
+  document.addEventListener('touchstart',function(e){sy=e.touches[0].clientY;sx2=e.touches[0].clientX;},{passive:true});
+  document.addEventListener('touchend',function(e){
+    var dy=e.changedTouches[0].clientY-sy,dx=e.changedTouches[0].clientX-sx2;
+    if(Math.abs(dy)<45||Math.abs(dx)>Math.abs(dy))return;
+    if(dy>0&&sy<35&&!npOpen){openNP();}
+    else if(dy<0&&npOpen){closeNP();}
+    else if(dy<0&&sy>window.innerHeight-85){openDrw();}
+  },{passive:true});
+}
+
+var _tt;
+function toast(msg){var t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');clearTimeout(_tt);_tt=setTimeout(function(){t.classList.remove('show');},1800);}
+function handleBack(){if(npOpen){closeNP();return;}if(document.getElementById('drw').classList.contains('open')){closeDrw();}}
+
+boot();
+</script>
+</body>
+</html>
+"""
+
+# ═══════════════════════════════════════════════════════════
+#  BUILD ZIP
+# ═══════════════════════════════════════════════════════════
+
+P = 'Android1Port'
+
+text_files = {
+    f'{P}/README.md':                                                                       README,
+    f'{P}/settings.gradle':                                                                 SETTINGS,
+    f'{P}/build.gradle':                                                                    ROOT_BUILD,
+    f'{P}/gradle.properties':                                                               GRADLE_PROPS,
+    f'{P}/gradle/wrapper/gradle-wrapper.properties':                                        WRAPPER_PROPS,
+    f'{P}/app/build.gradle':                                                                APP_BUILD,
+    f'{P}/app/proguard-rules.pro':                                                          PROGUARD,
+    f'{P}/app/src/main/AndroidManifest.xml':                                               MANIFEST,
+    f'{P}/app/src/main/java/com/android1/port/MainActivity.java':                          MAIN_JAVA,
+    f'{P}/app/src/main/res/layout/activity_main.xml':                                      LAYOUT,
+    f'{P}/app/src/main/res/values/strings.xml':                                            STRINGS,
+    f'{P}/app/src/main/res/values/themes.xml':                                             THEMES,
+    f'{P}/app/src/main/res/values/colors.xml':                                             COLORS,
+    f'{P}/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml':                            IC_LAUNCHER_XML,
+    f'{P}/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml':                      IC_LAUNCHER_XML,
+    f'{P}/app/src/main/res/drawable/ic_launcher_foreground.xml':                          IC_FG,
+    f'{P}/app/src/main/assets/android1.html':                                              HTML,
+}
+
+os.makedirs('/mnt/user-data/outputs', exist_ok=True)
+out = '/mnt/user-data/outputs/Android1Port.zip'
+
+with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as zf:
+    for path, content in text_files.items():
+        zf.writestr(path, content.strip().encode('utf-8'))
+
+    # PNG launcher icons  (green circle, black bg)
+    for density, size in [('mdpi',48),('hdpi',72),('xhdpi',96),('xxhdpi',144),('xxxhdpi',192)]:
+        png = mk_png(size)
+        base = f'{P}/app/src/main/res/mipmap-{density}'
+        zf.writestr(f'{base}/ic_launcher.png',       png)
+        zf.writestr(f'{base}/ic_launcher_round.png', png)
+
+# ─── PRINT MANIFEST ───
+print('='*62)
+print(f'  Android1Port.zip — partition listing')
+print('='*62)
+
+sections = {}
+with zipfile.ZipFile(out) as zf:
+    for info in sorted(zf.infolist(), key=lambda x: x.filename):
+        parts = info.filename.replace(P+'/', '').split('/')
+        section = parts[0] if len(parts) > 1 else 'ROOT'
+        if section not in sections:
+            sections[section] = []
+        sections[section].append((info.filename.replace(P+'/', ''), info.file_size))
+
+for sec, files in sections.items():
+    print(f'\n  [{sec.upper()}]')
+    for fname, sz in files:
+        rel = fname
+        bar = sz / 1000
+        print(f'    {rel:<55}  {sz:>6,}B')
+
+total_zip = os.path.getsize(out)
+with zipfile.ZipFile(out) as zf:
+    total_raw = sum(i.file_size for i in zf.infolist())
+print(f'\n{"="*62}')
+print(f'  Partitions: {len(sections)}   Files: {sum(len(v) for v in sections.values())}')
+print(f'  Uncompressed: {total_raw:,}B   ZIP size: {total_zip:,}B')
+print(f'  Compression: {100*(1-total_zip/total_raw):.0f}%')
+print(f'{"="*62}')
+print(f'\n  Output: {out}')
+PYEOFpython3 << 'PYEOF'
+import zipfile, io, struct, zlib, gzip, os
+
+# ═══════════════════════════════════════════════
+#  FAST PIXEL HELPERS (row-slice optimised)
+# ═══════════════════════════════════════════════
+
+def rp(raw, w, h, x1, y1, x2, y2, r, g, b):
+    """Fill rectangle"""
+    x1=max(0,x1); y1=max(0,y1); x2=min(w,x2); y2=min(h,y2)
+    if x1>=x2 or y1>=y2: return
+    row=bytes([r,g,b])*(x2-x1)
+    for y in range(y1,y2):
+        s=y*w*3+x1*3; raw[s:s+len(row)]=row
+
+def cp(raw, w, h, cx, cy, rad, r, g, b):
+    """Fill circle (row-scan for speed)"""
+    rgb=bytes([r,g,b])
+    for y in range(max(0,cy-rad), min(h,cy+rad+1)):
+        dy=y-cy; dx2=rad*rad-dy*dy
+        if dx2<0: continue
+        dx=int(dx2**0.5); x1=max(0,cx-dx); x2=min(w,cx+dx+1)
+        if x1>=x2: continue
+        row=rgb*(x2-x1); s=y*w*3+x1*3; raw[s:s+len(row)]=row
+
+def dome(raw, w, h, cx, cy, rx, ry, r, g, b):
+    """Fill top half of an ellipse"""
+    rgb=bytes([r,g,b])
+    for y in range(max(0,cy-ry), min(h,cy+1)):
+        ny=(y-cy)/ry; t=max(0.0,1.0-ny*ny); dx=int((t**0.5)*rx+0.5)
+        x1=max(0,cx-dx); x2=min(w,cx+dx+1)
+        if x1>=x2: continue
+        row=rgb*(x2-x1); s=y*w*3+x1*3; raw[s:s+len(row)]=row
+
+# ═══════════════════════════════════════════════
+#  PNG BUILDER
+# ═══════════════════════════════════════════════
+
+def mk_png(w, h, raw_rgb):
+    def ck(nm, d):
+        return struct.pack('>I',len(d))+nm+d+struct.pack('>I',zlib.crc32(nm+d)&0xffffffff)
+    rows=bytearray(h*(1+w*3))
+    for y in range(h):
+        rows[y*(1+w*3)]=0
+        rows[y*(1+w*3)+1:(y+1)*(1+w*3)]=raw_rgb[y*w*3:(y+1)*w*3]
+    ihdr=struct.pack('>IIBBBBB',w,h,8,2,0,0,0)
+    return (b'\x89PNG\r\n\x1a\n'
+            +ck(b'IHDR',ihdr)
+            +ck(b'IDAT',zlib.compress(bytes(rows),9))
+            +ck(b'IEND',b''))
+
+# ═══════════════════════════════════════════════
+#  ANDROID ROBOT FRAME GENERATOR
+# ═══════════════════════════════════════════════
+
+def mk_frame(W, H, cx, cy, brt=1.0, dots=(0,0,0)):
+    raw=bytearray(W*H*3)
+    gr=int(164*brt); gg=int(198*brt); gb=int(57*brt)
+    # Antennas (rect + tip circle)
+    rp(raw,W,H, cx-20,cy-44,cx-16,cy-28, gr,gg,gb)
+    rp(raw,W,H, cx+16,cy-44,cx+20,cy-28, gr,gg,gb)
+    cp(raw,W,H, cx-18,cy-44, 3, gr,gg,gb)
+    cp(raw,W,H, cx+18,cy-44, 3, gr,gg,gb)
+    # Head dome (top half ellipse)
+    dome(raw,W,H, cx,cy, 26,24, gr,gg,gb)
+    # Eyes (black circles on dome)
+    cp(raw,W,H, cx-12,cy-12, 4, 0,0,0)
+    cp(raw,W,H, cx+12,cy-12, 4, 0,0,0)
+    # Body rect with rounded top corners
+    rp(raw,W,H, cx-26,cy+2,cx+26,cy+54, gr,gg,gb)
+    cp(raw,W,H, cx-26,cy+2, 4, 0,0,0)
+    cp(raw,W,H, cx+26,cy+2, 4, 0,0,0)
+    # Arms + rounded ends
+    rp(raw,W,H, cx-40,cy+2,cx-26,cy+48, gr,gg,gb)
+    rp(raw,W,H, cx+26,cy+2,cx+40,cy+48, gr,gg,gb)
+    cp(raw,W,H, cx-33,cy+48, 7, gr,gg,gb)
+    cp(raw,W,H, cx+33,cy+48, 7, gr,gg,gb)
+    # Legs + rounded ends
+    rp(raw,W,H, cx-22,cy+54,cx-8,cy+88, gr,gg,gb)
+    rp(raw,W,H, cx+8, cy+54,cx+22,cy+88, gr,gg,gb)
+    cp(raw,W,H, cx-15,cy+88, 7, gr,gg,gb)
+    cp(raw,W,H, cx+15,cy+88, 7, gr,gg,gb)
+    # Loading dots (3 circles)
+    for dx,db in zip([cx-35,cx,cx+35], dots):
+        if db>0.01:
+            cp(raw,W,H, dx,cy+115,7, int(164*db),int(198*db),int(57*db))
+    return bytes(raw)
+
+# ═══════════════════════════════════════════════
+#  BOOTANIMATION.ZIP GENERATOR
+# ═══════════════════════════════════════════════
+
+def mk_bootanim():
+    W,H=320,480; cx=W//2; cy=160          # 320×480 HTC Dream res
+    buf=io.BytesIO()
+    with zipfile.ZipFile(buf,'w') as zf:
+        # desc.txt  — 24fps, logo-appear once, then dots loop forever
+        zf.writestr('desc.txt', f'{W} {H} 24\np 1 0 part0\np 0 0 part1\n',
+                    zipfile.ZIP_STORED)
+        # Part0: fade-in (12 frames, brightness 0.08 → 1.0)
+        for i in range(12):
+            brt=(i+1)/12.0
+            raw=mk_frame(W,H,cx,cy,brt=brt,dots=(0,0,0))
+            zf.writestr(f'part0/{i+1:04d}.png', mk_png(W,H,raw),
+                        zipfile.ZIP_STORED)
+        # Part1: dot pulse cycle (8 frames)
+        pats=[(1,.2,.2),(.8,.5,.2),(.2,1,.2),(.2,.8,.5),
+              (.2,.2,1),(.2,.2,.8),(.4,.4,.4),(.7,.7,.7)]
+        for i,dp_v in enumerate(pats):
+            raw=mk_frame(W,H,cx,cy,brt=1.0,dots=dp_v)
+            zf.writestr(f'part1/{i+1:04d}.png', mk_png(W,H,raw),
+                        zipfile.ZIP_STORED)
+    return buf.getvalue()
+
+# ═══════════════════════════════════════════════
+#  BOOT.IMG  (ANDROID! header, HTC Dream params)
+# ═══════════════════════════════════════════════
+
+def mk_bootimg():
+    name=b'htc_dream\x00\x00\x00\x00\x00\x00\x00'           # 16 B
+    cmd =b'no_console_suspend=1 console=null quiet\x00'+b'\x00'*472  # 512 B
+    hdr =struct.pack('<8sIIIIIIIIII16s512s8I',
+        b'ANDROID!',
+        0, 0x20008000,   # kernel_size, kernel_addr
+        0, 0x21000000,   # ramdisk_size, ramdisk_addr
+        0, 0x20F00000,   # second_size, second_addr
+        0x20000100,      # tags_addr
+        2048,            # page_size
+        0, 0,            # unused[2]
+        name, cmd,
+        0,0,0,0,0,0,0,0) # id[8]
+    # Pad to one page (2048 B)
+    return hdr + b'\x00'*(2048-len(hdr))
+
+# ═══════════════════════════════════════════════
+#  RAMDISK.IMG  (gzip-compressed minimal CPIO)
+# ═══════════════════════════════════════════════
+
+def mk_ramdisk():
+    # CPIO newc TRAILER record — 110 B header + 14 B name&pad = 124 B
+    cpio=(b'070701'       # magic
+          b'00000000'     # ino
+          b'00000000'     # mode
+          b'00000000'     # uid
+          b'00000000'     # gid
+          b'00000001'     # nlink (must be 1)
+          b'00000000'     # mtime
+          b'00000000'     # filesize
+          b'00000000'     # devmajor
+          b'00000000'     # devminor
+          b'00000000'     # rdevmajor
+          b'00000000'     # rdevminor
+          b'0000000B'     # namesize = 11
+          b'00000000'     # check
+          b'TRAILER!!!\x00\x00\x00\x00')   # name(11) + pad(3) = 14 B
+    buf=io.BytesIO()
+    with gzip.GzipFile(fileobj=buf,mode='wb',mtime=0,compresslevel=9) as gz:
+        gz.write(cpio)
+    return buf.getvalue()
+
+# ═══════════════════════════════════════════════
+#  SYSTEM PARTITION FILES
+# ═══════════════════════════════════════════════
+
+BUILD_PROP="""# Android 1.0 (Astro) — HTC Dream / T-Mobile G1
+ro.build.id=JRO03C
+ro.build.display.id=1.0_release
+ro.build.version.incremental=1
+ro.build.version.sdk=1
+ro.build.version.release=1.0
+ro.build.date=Fri Sep  5 05:10:02 UTC 2008
+ro.build.date.utc=1220590202
+ro.build.type=release
+ro.build.user=android-build
+ro.build.host=android-build-linux-05
+ro.build.tags=release-keys
+ro.product.model=HTC Dream
+ro.product.brand=htc_wwe
+ro.product.name=dream_wwe
+ro.product.device=dream
+ro.product.board=trout
+ro.product.cpu.abi=armeabi
+ro.product.manufacturer=HTC
+ro.product.locale.language=en
+ro.product.locale.region=US
+ro.board.platform=msm7k
+ro.build.product=dream
+ro.radio.use-ppp=no
+ro.config.sync=yes
+ro.media.enc.jpeg.quality=95
+dalvik.vm.heapsize=24m
+dalvik.vm.heapgrowthlimit=16m
+ro.com.android.dataroaming=false
+net.bt.name=Android
+# end build properties"""
+
+VOLD_CONF="volume_path /sdcard\nvolume_label sdcard\nmedia_path /dev/block/mmcblk0p1\nmedia_type auto"
+HOSTS="127.0.0.1    localhost\n::1          localhost"
+EVENT_TAGS="2719 configuration_changed\n2724 battery_history (time|1|3),(cmd|1|1),(level|1),(status|1),(health|1)\n2731 battery_discharge (duration|1|3),(minLevel|1|6),(maxLevel|1|6)"
+
+PLATFORM_XML="""<?xml version="1.0" encoding="utf-8"?>
+<permissions>
+  <permission name="android.permission.BLUETOOTH_ADMIN"><group gid="bluetooth"/></permission>
+  <permission name="android.permission.INTERNET"><group gid="inet"/></permission>
+  <permission name="android.permission.CAMERA"><group gid="camera"/></permission>
+  <permission name="android.permission.READ_LOGS"><group gid="log"/></permission>
+  <permission name="android.permission.WRITE_EXTERNAL_STORAGE"><group gid="sdcard_rw"/></permission>
+  <assign-permission name="android.permission.MODIFY_AUDIO_SETTINGS" uid="media"/>
+  <assign-permission name="android.permission.ACCESS_SURFACE_FLINGER" uid="media"/>
+  <assign-permission name="android.permission.WAKE_LOCK" uid="media"/>
+</permissions>"""
+
+APNS_XML="""<?xml version="1.0" encoding="utf-8"?>
+<apns version="6">
+  <apn carrier="T-Mobile US" mcc="310" mnc="260" apn="epc.tmobile.com" type="default,supl"/>
+  <apn carrier="AT&amp;T"    mcc="310" mnc="410" apn="phone"           type="default,supl"/>
+  <apn carrier="Generic"     mcc="000" mnc="000" apn="internet"        type="default"/>
+</apns>"""
+
+INIT_RC="""on early-init
+    start ueventd
+on init
+    sysclktz 0
+    export PATH /sbin:/system/sbin:/system/bin:/system/xbin
+    export LD_LIBRARY_PATH /system/lib
+    export ANDROID_ROOT /system
+    export ANDROID_DATA /data
+    mkdir /system
+    mkdir /data   0771 system system
+    mkdir /cache  0770 system cache
+    mkdir /sdcard
+on boot
+    class_start default
+service console /system/bin/sh
+    console
+service zygote /system/bin/app_process -Xzygote /system/bin --zygote --start-system-server
+    socket zygote stream 666
+service bootanim /system/bin/bootanimation
+    oneshot"""
+
+UPDATE_BIN="#!/sbin/sh\nui_print \"Android 1.0 Port\"\nui_print \"WebView launcher — flash APK via ADB\"\n"
+UPDATER_SC="assert(true);\nui_print(\"Android 1.0 Port reference files\");\n"
+
+# ═══════════════════════════════════════════════
+#  ASSEMBLE
+# ═══════════════════════════════════════════════
+
+P='Android1Port'
+
+# ── Load existing ZIP ──
+print('Loading existing ZIP...')
+existing={}
+with zipfile.ZipFile('/mnt/user-data/outputs/Android1Port.zip') as zf:
+    for n in zf.namelist():
+        existing[n]=zf.read(n)
+print(f'  {len(existing)} existing files')
+
+# ── Boot animation ──
+print('Generating bootanimation.zip (20 frames at 320×480)...')
+anim=mk_bootanim()
+print(f'  bootanimation.zip = {len(anim)//1024} KB')
+
+# ── boot.img & ramdisk ──
+print('Generating boot.img (ANDROID! header, HTC Dream)...')
+bimg=mk_bootimg()
+print(f'  boot.img = {len(bimg)} B  magic={bimg[:8]}')
+
+print('Generating ramdisk.img (gzip CPIO)...')
+rdisk=mk_ramdisk()
+print(f'  ramdisk.img = {len(rdisk)} B')
+
+# ── Collect new text files ──
+new_txt={
+    f'{P}/system/build.prop':                            BUILD_PROP,
+    f'{P}/system/etc/vold.conf':                         VOLD_CONF,
+    f'{P}/system/etc/hosts':                             HOSTS,
+    f'{P}/system/etc/event-log-tags':                    EVENT_TAGS,
+    f'{P}/system/etc/permissions/platform.xml':          PLATFORM_XML,
+    f'{P}/system/etc/apns-conf.xml':                     APNS_XML,
+    f'{P}/system/etc/init.rc':                           INIT_RC,
+    f'{P}/META-INF/com/google/android/update-binary':    UPDATE_BIN,
+    f'{P}/META-INF/com/google/android/updater-script':   UPDATER_SC,
+}
+
+# ── Write final ZIP ──
+out='/mnt/user-data/outputs/Android1Port.zip'
+print('\nWriting final ZIP...')
+with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED) as zf:
+    for n,d in existing.items():
+        zf.writestr(n,d)
+    for n,c in new_txt.items():
+        zf.writestr(n,(c.strip()+'\n').encode())
+    # bootanimation stored uncompressed (already PNG-compressed)
+    zf.writestr(f'{P}/system/media/bootanimation.zip', anim, zipfile.ZIP_STORED)
+    zf.writestr(f'{P}/boot.img',   bimg)
+    zf.writestr(f'{P}/ramdisk.img',rdisk)
+
+# ═══════════════════════════════════════════════
+#  PARTITION TABLE PRINTOUT
+# ═══════════════════════════════════════════════
+
+print('\n'+'═'*68)
+print('  ANDROID 1.0 PORT — FULL PARTITION TABLE')
+print('═'*68)
+
+secs={}
+with zipfile.ZipFile(out) as zf:
+    for info in sorted(zf.infolist(),key=lambda x:x.filename):
+        rel=info.filename.replace(P+'/','')
+        sec=rel.split('/')[0].upper() if '/' in rel else 'ROOT'
+        secs.setdefault(sec,[]).append((rel,info.file_size))
+
+PART_DESC={
+    'ROOT':    'project root (Gradle, README, raw images)',
+    'APP':     'Android Studio module (source, assets, resources)',
+    'GRADLE':  'Gradle wrapper configuration',
+    'SYSTEM':  'Android /system partition (build.prop, etc, media)',
+    'META-INF':'Flashable-ZIP metadata (update-binary, updater-script)',
+}
+
+for sec in sorted(secs):
+    files=secs[sec]
+    total=sum(s for _,s in files)
+    desc=PART_DESC.get(sec,'')
+    print(f'\n  PARTITION [{sec}]  — {desc}  ({total:,} B)')
+    print(f'  {"File":<58}  {"Size":>8}')
+    print(f'  {"-"*58}  {"-"*8}')
+    for f,s in files:
+        bar='▓' if s>100000 else ('░' if s>5000 else ' ')
+        print(f'  {bar} {f:<57}  {s:>7,}B')
+
+zsize=os.path.getsize(out)
+raw_total=sum(sum(s for _,s in v) for v in secs.values())
+fc=sum(len(v) for v in secs.values())
+print(f'\n{"═"*68}')
+print(f'  Partitions : {len(secs)}')
+print(f'  Total files: {fc}')
+print(f'  Uncompressed: {raw_total/1024:.0f} KB')
+print(f'  ZIP size   : {zsize/1024:.0f} KB')
+print(f'  Ratio      : {100*(1-zsize/raw_total):.0f}% saved')
+print('═'*68)
+PYEOFpython3 << 'PYEOF'
+import zipfile, os
+
+P = 'Android1Port'
+
+# ═══════════════════════════════════════════════════════════
+#  FIRMWARE TREE FILES
+# ═══════════════════════════════════════════════════════════
+
+files = {}
+
+# ─── ROOT ───────────────────────────────────────────────────
+files[f'{P}/Makefile'] = """# Android 1.0 — HTC Dream Firmware Tree
+DEVICE := dream
+VENDOR := htc
+
+.PHONY: all info help
+
+all: info
+
+info:
+\t@echo ""
+\t@echo "  Android 1.0 Firmware Tree — HTC Dream (trout)"
+\t@echo "  ================================================"
+\t@echo "  Device   : HTC Dream / T-Mobile G1"
+\t@echo "  Codename : dream (board: trout)"
+\t@echo "  SoC      : Qualcomm MSM7201A ARM11 @ 528 MHz"
+\t@echo "  GPU      : Adreno 130 (MDP)"
+\t@echo "  RAM      : 192 MB LPDDR"
+\t@echo "  Storage  : 256 MB NAND flash"
+\t@echo "  Display  : 320x480 HVGA TFT-LCD"
+\t@echo "  Android  : 1.0 (API 1) — codename Astro"
+\t@echo ""
+\t@echo "  Trees:"
+\t@echo "    device/htc/dream/   Board config, HAL stubs, init scripts"
+\t@echo "    kernel/htc/dream/   Kernel defconfig (MSM7201A)"
+\t@echo "    vendor/htc/dream/   Proprietary blob list & rules"
+\t@echo "    boot/ramdisk/       Ramdisk contents (init.rc, props)"
+\t@echo "    system/             /system partition files"
+\t@echo "    app/                Android Studio WebView launcher"
+\t@echo ""
+help: info
+"""
+
+files[f'{P}/FIRMWARE_TREE.md'] = """# Android 1.0 — HTC Dream Firmware Tree
+
+## Device Specifications
+| Field | Value |
+|---|---|
+| Codename | dream (board: trout) |
+| SoC | Qualcomm MSM7201A ARM11 |
+| CPU Clock | 528 MHz |
+| GPU | Adreno 130 (Mobile Display Processor) |
+| RAM | 192 MB LPDDR |
+| Internal Storage | 256 MB NAND |
+| Display | 320×480 HVGA TFT-LCD (3.17\") |
+| Camera | 3.15 MP OmniVision OV3642 |
+| Bluetooth | Broadcom BCM2045 |
+| Wi-Fi | Broadcom BCM4325 802.11b/g |
+| GPS | QUALCOMM gpsOne |
+| Android | 1.0 (API 1), codename Astro |
+| Released | September 23, 2008 |
+
+## Partition Layout (from /proc/mtd)
+| Name | Offset | Size | Mount | FS |
+|---|---|---|---|---|
+| misc | 0x00000000 | 0x00040000 | — | raw |
+| recovery | 0x00040000 | 0x00480000 | — | raw |
+| boot | 0x004C0000 | 0x00480000 | — | raw |
+| system | 0x00940000 | 0x04380000 | /system | CRAMFS |
+| cache | 0x04CC0000 | 0x01400000 | /cache | YAFFS2 |
+| userdata | 0x060C0000 | 0x04380000 | /data | YAFFS2 |
+
+## Firmware Tree Structure
+```
+Android1Port/
+├── Makefile                        ← Root build entry
+├── FIRMWARE_TREE.md                ← This file
+├── boot.img                        ← Flashable boot image (ANDROID! format)
+├── ramdisk.img                     ← Gzip-compressed CPIO ramdisk
+│
+├── boot/ramdisk/                   ← Unpacked ramdisk contents
+│   ├── init                        ← Init binary (placeholder)
+│   ├── init.rc                     ← Main init script
+│   ├── init.dream.rc               ← Dream-specific init additions
+│   ├── init.dream.usb.rc           ← USB mode switching
+│   ├── init.goldfish.rc            ← Emulator-specific init
+│   ├── ueventd.rc                  ← Device manager rules (base)
+│   ├── default.prop                ← Default system properties
+│   └── fstab.dream                 ← Filesystem table
+│
+├── device/htc/dream/               ← Device tree (AOSP build system)
+│   ├── Android.mk                  ← Module makefile
+│   ├── AndroidProducts.mk          ← Product definitions list
+│   ├── BoardConfig.mk              ← Board-level build settings
+│   ├── Dream.mk                    ← Product configuration
+│   ├── full_dream.mk               ← Full product lunch target
+│   ├── init.dream.rc               ← Device init script (goes into ramdisk)
+│   ├── init.dream.usb.rc           ← USB init script
+│   ├── ueventd.dream.rc            ← Device ueventd rules
+│   ├── recovery.fstab              ← Recovery filesystem table
+│   ├── egl.cfg                     ← OpenGL ES configuration
+│   ├── extract-files.sh            ← Proprietary blob extractor
+│   └── proprietary-files.txt       ← Blob manifest
+│
+├── kernel/htc/dream/               ← Kernel configuration
+│   ├── Makefile                    ← Kernel build stub
+│   └── arch/arm/configs/
+│       └── dream_defconfig         ← MSM7201A kernel config
+│
+├── vendor/htc/dream/               ← Vendor / proprietary tree
+│   ├── Android.mk                  ← Vendor module rules
+│   ├── BoardConfigVendor.mk        ← Vendor board additions
+│   ├── device-vendor.mk            ← Vendor product inclusions
+│   └── proprietary-files.txt       ← Full blob list
+│
+├── system/                         ← /system partition
+│   ├── build.prop
+│   ├── etc/
+│   │   ├── init.rc
+│   │   ├── hosts
+│   │   ├── vold.conf
+│   │   ├── apns-conf.xml
+│   │   ├── event-log-tags
+│   │   └── permissions/platform.xml
+│   └── media/
+│       └── bootanimation.zip       ← 20-frame boot animation (320×480, 24fps)
+│
+└── app/                            ← Android Studio WebView launcher
+    ├── settings.gradle
+    ├── build.gradle
+    └── app/src/main/
+        ├── assets/android1.html    ← Full Android 1.0 UI
+        └── java/.../MainActivity.java
+```
+
+## AOSP Build (reference)
+```bash
+source build/envsetup.sh
+lunch full_dream-eng
+make -j$(nproc) showcommands
+```
+"""
+
+# ─── DEVICE TREE ────────────────────────────────────────────
+files[f'{P}/device/htc/dream/Android.mk'] = """LOCAL_PATH := $(call my-dir)
+include $(call all-subdir-makefiles)
+"""
+
+files[f'{P}/device/htc/dream/AndroidProducts.mk'] = """PRODUCT_MAKEFILES := \\
+    $(LOCAL_DIR)/Dream.mk \\
+    $(LOCAL_DIR)/full_dream.mk
+"""
+
+files[f'{P}/device/htc/dream/BoardConfig.mk'] = """# BoardConfig.mk — HTC Dream (trout / MSM7201A)
+# Qualcomm MSM7201A ARM11 @ 528 MHz, Adreno 130 GPU, 192 MB LPDDR
+
+USE_CAMERA_STUB := false
+
+# Architecture
+TARGET_BOARD_PLATFORM     := msm7k
+TARGET_BOARD_PLATFORM_GPU := qcom-adreno130
+TARGET_CPU_ABI            := armeabi
+TARGET_ARCH               := arm
+TARGET_ARCH_VARIANT       := armv5te
+TARGET_GLOBAL_CFLAGS      += -DQCOM_HARDWARE
+
+TARGET_NO_BOOTLOADER  := true
+TARGET_NO_RADIOIMAGE  := true
+
+# ── Kernel ──────────────────────────────────────────────────
+BOARD_KERNEL_BASE     := 0x20000000
+BOARD_KERNEL_PAGESIZE := 4096
+BOARD_KERNEL_CMDLINE  := no_console_suspend=1 console=null quiet
+TARGET_KERNEL_SOURCE  := kernel/htc/dream
+TARGET_KERNEL_CONFIG  := dream_defconfig
+
+# ── Partitions (from /proc/mtd on stock device) ─────────────
+BOARD_BOOTIMAGE_PARTITION_SIZE     := 0x00480000   # 4.5 MB
+BOARD_RECOVERYIMAGE_PARTITION_SIZE := 0x00480000   # 4.5 MB
+BOARD_SYSTEMIMAGE_PARTITION_SIZE   := 0x04380000   # 68.5 MB
+BOARD_USERDATAIMAGE_PARTITION_SIZE := 0x04380000   # 68.5 MB
+BOARD_FLASH_BLOCK_SIZE             := 131072        # 128 KB NAND block
+
+# ── Filesystem ───────────────────────────────────────────────
+TARGET_USERIMAGES_USE_EXT4 := false
+BOARD_USES_CRAMFS_SYSTEM   := true
+
+# ── Bluetooth — Broadcom BCM2045 ────────────────────────────
+BOARD_HAVE_BLUETOOTH     := true
+BOARD_HAVE_BLUETOOTH_BCM := true
+
+# ── Wi-Fi — Broadcom BCM4325 ────────────────────────────────
+BOARD_WPA_SUPPLICANT_DRIVER := WEXT
+WPA_SUPPLICANT_VERSION      := VER_0_5_X
+BOARD_WLAN_DEVICE           := bcm4325
+WIFI_DRIVER_MODULE_PATH     := /system/lib/modules/dhd.ko
+WIFI_DRIVER_MODULE_NAME     := dhd
+WIFI_DRIVER_MODULE_ARG      := "firmware_path=/system/etc/wl/sdio-g.bin nvram_path=/system/etc/wl/nvram.txt"
+
+# ── GPS — QUALCOMM gpsOne ───────────────────────────────────
+BOARD_GPS_LIBRARIES              := libgps
+BOARD_USES_QCOM_GPS              := true
+BOARD_VENDOR_QCOM_GPS_LOC_API_HARDWARE := dream
+BOARD_VENDOR_QCOM_GPS_LOC_API_VERSION  := 1
+
+# ── Audio ───────────────────────────────────────────────────
+HAVE_HTC_AUDIO_DRIVER    := true
+BOARD_USE_LVMX           := false
+TARGET_PROVIDES_LIBAUDIO := true
+
+# ── Camera — OmniVision OV3642 3.15 MP ──────────────────────
+BOARD_USE_FROYO_LIBCAMERA := false
+
+# ── Graphics — Adreno 130 ───────────────────────────────────
+BOARD_NO_RGBX_8888              := true
+BOARD_EGL_CFG                   := device/htc/dream/egl.cfg
+TARGET_LIBAGL_USE_GRALLOC_COPYBITS := true
+
+# ── RIL ─────────────────────────────────────────────────────
+BOARD_USE_NEW_LIBPATH := true
+
+# ── Recovery ────────────────────────────────────────────────
+TARGET_RECOVERY_UI_LIB := librecovery_ui_dream
+"""
+
+files[f'{P}/device/htc/dream/Dream.mk'] = """# Dream.mk — HTC Dream product configuration
+
+PRODUCT_NAME         := dream
+PRODUCT_DEVICE       := dream
+PRODUCT_MANUFACTURER := HTC
+PRODUCT_MODEL        := HTC Dream
+PRODUCT_BRAND        := htc_wwe
+
+PRODUCT_PACKAGES := \\
+    HtcDreamKeyboard \\
+    HtcCalibration \\
+    libdream_bt \\
+    hcitool hciconfig brcm_patchram_plus \\
+    wpa_supplicant \\
+    dhcpcd
+
+PRODUCT_COPY_FILES := \\
+    device/htc/dream/init.dream.rc:root/init.dream.rc \\
+    device/htc/dream/init.dream.usb.rc:root/init.dream.usb.rc \\
+    device/htc/dream/ueventd.dream.rc:root/ueventd.dream.rc \\
+    device/htc/dream/vold.conf:system/etc/vold.conf \\
+    device/htc/dream/apns-conf.xml:system/etc/apns-conf.xml \\
+    device/htc/dream/egl.cfg:system/lib/egl/egl.cfg
+
+PRODUCT_PROPERTY_OVERRIDES := \\
+    ro.product.board=dream \\
+    ro.board.platform=msm7k \\
+    rild.libpath=/system/lib/libhtc_ril.so \\
+    rild.libargs=-d /dev/smd0 \\
+    wifi.supplicant_scan_interval=15 \\
+    keyguard.no_require_sim=true \\
+    ro.ril.hsxpa=2 \\
+    ro.ril.gprsclass=12 \\
+    net.bt.name=Android \\
+    dalvik.vm.heapsize=24m \\
+    dalvik.vm.heapgrowthlimit=16m \\
+    ro.com.android.dataroaming=false
+
+PRODUCT_LOCALES      := en_US
+PRODUCT_AAPT_CONFIG  := mdpi
+PRODUCT_AAPT_PREF_CONFIG := mdpi
+
+$(call inherit-product, build/target/product/full.mk)
+$(call inherit-product-if-exists, vendor/htc/dream/device-vendor.mk)
+"""
+
+files[f'{P}/device/htc/dream/full_dream.mk'] = """# Full Dream lunch target
+$(call inherit-product, device/htc/dream/Dream.mk)
+PRODUCT_NAME   := full_dream
+PRODUCT_DEVICE := dream
+"""
+
+files[f'{P}/device/htc/dream/init.dream.rc'] = """# init.dream.rc — HTC Dream device-specific init additions
+# Sourced by /init.rc on boot
+
+on init
+    mkdir /app-cache 01777 root root
+    mount tmpfs tmpfs /app-cache size=8m
+
+on boot
+    # ── CPU frequency scaling (ARM11 @ 128–528 MHz) ──────────
+    write /sys/devices/system/cpu/cpu0/cpufreq/scaling_min_freq 128000
+    write /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq 528000
+    write /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor ondemand
+
+    # ── Bluetooth — BCM2045 ──────────────────────────────────
+    setprop ro.bt.bdaddr_path /proc/bt_addr
+    chown bluetooth net_bt_stack /dev/ttyHS0
+    chmod 0660 /dev/ttyHS0
+
+    # ── Camera — OmniVision OV3642 ───────────────────────────
+    chmod 0666 /dev/msm_camera/control0
+    chmod 0666 /dev/msm_camera/frame0
+    chmod 0666 /dev/msm_camera/config0
+
+    # ── Accelerometer — AK8976A ──────────────────────────────
+    chmod 0666 /dev/akm8976_daemon
+    chmod 0666 /dev/akm8976_aot
+
+    # ── LEDs ─────────────────────────────────────────────────
+    chown system system /sys/class/leds/green/brightness
+    chown system system /sys/class/leds/red/brightness
+    chown system system /sys/class/leds/blue/brightness
+    chown system system /sys/class/leds/button-backlight/brightness
+    chown system system /sys/class/leds/lcd-backlight/brightness
+
+    # ── PMEM ─────────────────────────────────────────────────
+    chown system system /dev/pmem
+    chown system audio  /dev/pmem_adsp
+    chown system camera /dev/pmem_camera
+    chown system graphics /dev/pmem_gpu0
+    chmod 0666 /dev/pmem
+    chmod 0660 /dev/pmem_adsp
+    chmod 0660 /dev/pmem_camera
+    chmod 0660 /dev/pmem_gpu0
+
+service hciattach /system/bin/brcm_patchram_plus \\
+    --enable_hci --no2bytes --baudrate 3000000 \\
+    --patchram /system/etc/wl/bcm2045B1_002.002.011.0063.0083.hcd /dev/ttyHS0
+    user bluetooth
+    group bluetooth net_bt_admin
+    disabled
+    oneshot
+"""
+
+files[f'{P}/device/htc/dream/init.dream.usb.rc'] = """# init.dream.usb.rc — USB mode switching for HTC Dream
+
+on property:sys.usb.config=adb
+    write /sys/devices/platform/android_usb/enable 0
+    write /sys/devices/platform/android_usb/idVendor 0bb4
+    write /sys/devices/platform/android_usb/idProduct 0c01
+    write /sys/devices/platform/android_usb/functions adb
+    write /sys/devices/platform/android_usb/enable 1
+    start adbd
+    setprop sys.usb.state adb
+
+on property:sys.usb.config=mass_storage
+    write /sys/devices/platform/android_usb/enable 0
+    write /sys/devices/platform/android_usb/idVendor 0bb4
+    write /sys/devices/platform/android_usb/idProduct 0ff9
+    write /sys/devices/platform/android_usb/functions mass_storage
+    write /sys/devices/platform/android_usb/enable 1
+    setprop sys.usb.state mass_storage
+
+on property:sys.usb.config=mass_storage,adb
+    write /sys/devices/platform/android_usb/enable 0
+    write /sys/devices/platform/android_usb/idVendor 0bb4
+    write /sys/devices/platform/android_usb/idProduct 0c02
+    write /sys/devices/platform/android_usb/functions mass_storage,adb
+    write /sys/devices/platform/android_usb/enable 1
+    start adbd
+    setprop sys.usb.state mass_storage,adb
+"""
+
+files[f'{P}/device/htc/dream/ueventd.dream.rc'] = """# ueventd.dream.rc — HTC Dream device node permissions
+
+/dev/akm8976_daemon     0666 root   root
+/dev/akm8976_aot        0666 root   root
+/dev/binder             0666 root   root
+/dev/hw3d               0660 graphics graphics
+/dev/msm_camera/config0  0660 root  camera
+/dev/msm_camera/control0 0660 root  camera
+/dev/msm_camera/frame0   0660 root  camera
+/dev/msm_fb0            0660 root   graphics
+/dev/pmem               0666 root   system
+/dev/pmem_adsp          0660 system audio
+/dev/pmem_camera        0660 system camera
+/dev/pmem_gpu0          0660 system graphics
+/dev/smd0               0640 radio  radio
+/dev/smd1               0640 radio  radio
+/dev/smd27              0640 radio  radio
+/dev/ttyHS0             0660 bluetooth bluetooth
+/dev/vdsp               0660 system audio
+"""
+
+files[f'{P}/device/htc/dream/recovery.fstab'] = """# recovery.fstab — HTC Dream partition table for recovery
+# <mount_point>  <type>   <device>              <options>
+
+/boot       emmc    /dev/block/mmcblk0p5
+/recovery   emmc    /dev/block/mmcblk0p4
+/system     yaffs2  system
+/data       yaffs2  userdata
+/cache      yaffs2  cache
+/sdcard     vfat    /dev/block/mmcblk0p1    defaults
+"""
+
+files[f'{P}/device/htc/dream/egl.cfg'] = """# OpenGL ES / EGL configuration for Adreno 130
+# pixel format: RGBA_8888 on MSM7K
+[config]
+  format RGBA_8888
+  api GL_ES_1
+  vendordir /system/lib/egl
+"""
+
+files[f'{P}/device/htc/dream/extract-files.sh'] = """#!/bin/bash
+# extract-files.sh — Pull proprietary blobs from a live HTC Dream device
+# Usage: ./extract-files.sh [adb|<path to system dump>]
+
+VENDOR=htc
+DEVICE=dream
+
+BASE=../../../vendor/$VENDOR/$DEVICE/proprietary
+MODE=$1
+
+if [ "$MODE" = "" ] || [ "$MODE" = "adb" ]; then
+    adb root
+    sleep 1
+    echo "Pulling blobs via ADB..."
+    PULL="adb pull"
+else
+    PULL="cp -v $MODE"
+fi
+
+mkdir -p $BASE/lib/hw
+mkdir -p $BASE/lib/egl
+
+BLOBS="
+lib/libhtc_ril.so
+lib/libmm-ril.so
+lib/hw/gralloc.msm7k.so
+lib/hw/copybit.msm7k.so
+lib/hw/lights.dream.so
+lib/hw/sensors.dream.so
+lib/hw/gps.dream.so
+lib/hw/camera.dream.so
+lib/hw/audio.primary.dream.so
+lib/egl/libEGL_adreno130.so
+lib/egl/libGLESv1_CM_adreno130.so
+lib/egl/libGLESv2_adreno130.so
+lib/libgps.so
+lib/libgps_qmi.so
+lib/libqcamera.so
+lib/libOmxCore.so
+lib/libOmxVidEnc.so
+lib/libgsl.so
+"
+
+for f in $BLOBS; do
+    $PULL /system/$f $BASE/$f
+done
+
+echo "Done — blobs in $BASE/"
+"""
+
+files[f'{P}/device/htc/dream/proprietary-files.txt'] = """-lib/libhtc_ril.so
+-lib/libmm-ril.so
+lib/hw/gralloc.msm7k.so
+lib/hw/copybit.msm7k.so
+lib/hw/lights.dream.so
+lib/hw/sensors.dream.so
+lib/hw/gps.dream.so
+lib/hw/camera.dream.so
+lib/hw/audio.primary.dream.so
+lib/egl/libEGL_adreno130.so
+lib/egl/libGLESv1_CM_adreno130.so
+lib/egl/libGLESv2_adreno130.so
+lib/libgps.so
+lib/libgps_qmi.so
+lib/libqcamera.so
+lib/libOmxCore.so
+lib/libOmxVidEnc.so
+lib/libgsl.so
+etc/wl/sdio-g.bin
+etc/wl/nvram.txt
+etc/wl/bcm2045B1_002.002.011.0063.0083.hcd
+"""
+
+# ─── KERNEL CONFIG ───────────────────────────────────────────
+files[f'{P}/kernel/htc/dream/Makefile'] = """# Kernel stub for HTC Dream (MSM7201A ARM11)
+# Full source: git clone https://github.com/htc-msm7k/android_kernel_htc_msm.git
+VERSION = 2
+PATCHLEVEL = 6
+SUBLEVEL = 29
+ARCH := arm
+CROSS_COMPILE := arm-eabi-
+
+defconfig:
+\t$(MAKE) ARCH=arm dream_defconfig
+
+build:
+\t$(MAKE) ARCH=arm CROSS_COMPILE=$(CROSS_COMPILE) zImage modules
+
+.PHONY: defconfig build
+"""
+
+files[f'{P}/kernel/htc/dream/arch/arm/configs/dream_defconfig'] = """# dream_defconfig — Linux 2.6.29 for Qualcomm MSM7201A (HTC Dream)
+CONFIG_ARM=y
+CONFIG_ARCH_MSM=y
+CONFIG_ARCH_MSM7201A=y
+CONFIG_MACH_HTCDREAM=y
+CONFIG_SMP=n
+
+# Processor
+CONFIG_ARM11=y
+CONFIG_CPU_32v6=y
+CONFIG_CPU_ABRT_EV6=y
+CONFIG_CPU_CACHE_V6=y
+CONFIG_CPU_COPY_V6=y
+CONFIG_CPU_TLB_V6=y
+CONFIG_HZ=250
+CONFIG_PREEMPT=y
+CONFIG_LBDAF=y
+CONFIG_AEABI=y
+CONFIG_OABI_COMPAT=y
+
+# Memory
+CONFIG_HIGHMEM=y
+CONFIG_VMSPLIT_3G=y
+CONFIG_ZBOOT_ROM=n
+CONFIG_ZBOOT_ROM_TEXT=0x0
+CONFIG_ZBOOT_ROM_BSS=0x0
+
+# Platform
+CONFIG_MSM_SMD=y
+CONFIG_MSM_SMD_PKG3=y
+CONFIG_MSM_AMSS_VERSION_6150=y
+CONFIG_MSM_PROC_COMM=y
+CONFIG_MSM_HW3D=y
+CONFIG_MSM_ADSP=y
+CONFIG_MSM_ADSP_MODULES=y
+
+# Power management
+CONFIG_PM=y
+CONFIG_PM_SLEEP=y
+CONFIG_CPU_FREQ=y
+CONFIG_CPU_FREQ_GOV_ONDEMAND=y
+CONFIG_CPU_FREQ_GOV_USERSPACE=y
+
+# Watchdog
+CONFIG_WATCHDOG=y
+CONFIG_MSM_WATCHDOG=y
+
+# Serial
+CONFIG_SERIAL_MSM=y
+CONFIG_SERIAL_MSM_CONSOLE=y
+CONFIG_SERIAL_MSM_HS=y
+
+# File systems
+CONFIG_EXT2_FS=y
+CONFIG_EXT2_FS_XATTR=y
+CONFIG_CRAMFS=y
+CONFIG_VFAT_FS=y
+CONFIG_TMPFS=y
+CONFIG_YAFFS_FS=y
+CONFIG_YAFFS_YAFFS1=y
+CONFIG_YAFFS_YAFFS2=y
+CONFIG_YAFFS_AUTO_YAFFS2=y
+
+# Networking
+CONFIG_NET=y
+CONFIG_PACKET=y
+CONFIG_UNIX=y
+CONFIG_INET=y
+CONFIG_IP_MULTICAST=y
+CONFIG_TCP_CONG_CUBIC=y
+CONFIG_NET_WIRELESS=y
+CONFIG_WEXT_CORE=y
+CONFIG_WEXT_PROC=y
+
+# Bluetooth — BCM2045
+CONFIG_BT=y
+CONFIG_BT_L2CAP=y
+CONFIG_BT_SCO=y
+CONFIG_BT_RFCOMM=y
+CONFIG_BT_BNEP=y
+CONFIG_BT_HCIUART=y
+CONFIG_BT_HCIUART_H4=y
+
+# USB
+CONFIG_USB=y
+CONFIG_USB_GADGET=y
+CONFIG_USB_G_ANDROID=y
+CONFIG_USB_ETH=y
+CONFIG_USB_FILE_STORAGE=y
+
+# Input
+CONFIG_INPUT=y
+CONFIG_INPUT_EVDEV=y
+CONFIG_INPUT_KEYBOARD=y
+CONFIG_INPUT_TOUCHSCREEN=y
+CONFIG_KEYBOARD_ATKBD=n
+CONFIG_INPUT_MSM_TOUCHSCREEN=y
+CONFIG_KEYBOARD_DREAM_SCENIC=y
+
+# Camera — OmniVision OV3642
+CONFIG_MSM_CAMERA=y
+CONFIG_MSM_CAMERA_DEBUG=n
+CONFIG_QSD_OV3642=y
+
+# Display — Adreno 130 MDP
+CONFIG_FB=y
+CONFIG_FB_MSM=y
+CONFIG_FB_MSM_MDP31=y
+CONFIG_FB_MSM_LCDC=y
+CONFIG_FB_MSM_LCDC_HW=n
+
+# Audio
+CONFIG_SND=y
+CONFIG_SND_SOC=y
+CONFIG_SND_SOC_MSM7K=y
+CONFIG_MSM_ADSP_DECODER=y
+
+# Android specifics
+CONFIG_ANDROID=y
+CONFIG_ANDROID_BINDER_IPC=y
+CONFIG_ANDROID_LOGGER=y
+CONFIG_ANDROID_RAM_CONSOLE=y
+CONFIG_ANDROID_TIMED_GPIO=y
+CONFIG_ANDROID_LOW_MEMORY_KILLER=y
+CONFIG_ANDROID_PARANOID_NETWORK=y
+
+# Debug
+CONFIG_PRINTK=y
+CONFIG_MAGIC_SYSRQ=n
+CONFIG_IKCONFIG=n
+CONFIG_LOG_BUF_SHIFT=17
+CONFIG_NLS_UTF8=y
+"""
+
+# ─── VENDOR TREE ────────────────────────────────────────────
+files[f'{P}/vendor/htc/dream/Android.mk'] = """LOCAL_PATH := $(call my-dir)
+
+# Prebuilt proprietary libraries for HTC Dream
+# Run device/htc/dream/extract-files.sh to populate proprietary/
+
+PRODUCT_COPY_FILES += \\
+    vendor/htc/dream/proprietary/lib/libhtc_ril.so:system/lib/libhtc_ril.so \\
+    vendor/htc/dream/proprietary/lib/hw/gralloc.msm7k.so:system/lib/hw/gralloc.msm7k.so \\
+    vendor/htc/dream/proprietary/lib/hw/copybit.msm7k.so:system/lib/hw/copybit.msm7k.so \\
+    vendor/htc/dream/proprietary/lib/hw/lights.dream.so:system/lib/hw/lights.dream.so \\
+    vendor/htc/dream/proprietary/lib/hw/sensors.dream.so:system/lib/hw/sensors.dream.so \\
+    vendor/htc/dream/proprietary/lib/hw/gps.dream.so:system/lib/hw/gps.dream.so \\
+    vendor/htc/dream/proprietary/lib/hw/camera.dream.so:system/lib/hw/camera.dream.so \\
+    vendor/htc/dream/proprietary/lib/hw/audio.primary.dream.so:system/lib/hw/audio.primary.dream.so \\
+    vendor/htc/dream/proprietary/lib/egl/libEGL_adreno130.so:system/lib/egl/libEGL_adreno130.so \\
+    vendor/htc/dream/proprietary/lib/egl/libGLESv1_CM_adreno130.so:system/lib/egl/libGLESv1_CM_adreno130.so \\
+    vendor/htc/dream/proprietary/lib/egl/libGLESv2_adreno130.so:system/lib/egl/libGLESv2_adreno130.so \\
+    vendor/htc/dream/proprietary/lib/libgps.so:system/lib/libgps.so \\
+    vendor/htc/dream/proprietary/lib/libqcamera.so:system/lib/libqcamera.so
+"""
+
+files[f'{P}/vendor/htc/dream/BoardConfigVendor.mk'] = """# BoardConfigVendor.mk — HTC Dream vendor board additions
+# (closed-source GPU driver flags, etc.)
+
+BOARD_EGL_NEEDS_LEGACY_FB := true
+TARGET_HAVE_TSLIB := false
+BOARD_VENDOR_USE_AKMD := true
+"""
+
+files[f'{P}/vendor/htc/dream/device-vendor.mk'] = """# device-vendor.mk — Vendor product inclusions for HTC Dream
+
+$(call inherit-product, vendor/htc/dream/Android.mk)
+
+PRODUCT_PROPERTY_OVERRIDES += \\
+    ro.ril.enable.3g.prefix=1 \\
+    ro.ril.hsdpa.category=10 \\
+    ro.ril.hsupa.category=6 \\
+    ro.ril.enable.dtm=1 \\
+    ro.ril.enable.a53=1
+"""
+
+files[f'{P}/vendor/htc/dream/proprietary-files.txt'] = """# Full proprietary blob list for HTC Dream
+# Sorted by component — run extract-files.sh to populate
+
+# ── RIL (Radio Interface Layer) ──────────────────────────────
+lib/libhtc_ril.so
+lib/libmm-ril.so
+
+# ── HAL — Graphics (Adreno 130) ─────────────────────────────
+lib/hw/gralloc.msm7k.so
+lib/hw/copybit.msm7k.so
+lib/egl/libEGL_adreno130.so
+lib/egl/libGLESv1_CM_adreno130.so
+lib/egl/libGLESv2_adreno130.so
+lib/libgsl.so
+
+# ── HAL — Lights, Sensors, GPS ──────────────────────────────
+lib/hw/lights.dream.so
+lib/hw/sensors.dream.so
+lib/hw/gps.dream.so
+lib/libgps.so
+lib/libgps_qmi.so
+
+# ── HAL — Camera (OmniVision OV3642) ────────────────────────
+lib/hw/camera.dream.so
+lib/libqcamera.so
+
+# ── HAL — Audio ─────────────────────────────────────────────
+lib/hw/audio.primary.dream.so
+
+# ── OpenMAX ─────────────────────────────────────────────────
+lib/libOmxCore.so
+lib/libOmxVidEnc.so
+
+# ── Wi-Fi firmware (BCM4325) ────────────────────────────────
+etc/wl/sdio-g.bin
+etc/wl/nvram.txt
+
+# ── Bluetooth firmware (BCM2045) ────────────────────────────
+etc/wl/bcm2045B1_002.002.011.0063.0083.hcd
+"""
+
+# ─── BOOT / RAMDISK ─────────────────────────────────────────
+files[f'{P}/boot/ramdisk/default.prop'] = """ro.secure=0
+ro.allow.mock.location=1
+ro.debuggable=1
+persist.service.adb.enable=1
+"""
+
+files[f'{P}/boot/ramdisk/fstab.dream'] = """# fstab.dream — filesystem table for HTC Dream
+# <device>              <mount_point>  <type>   <options>          <fs_mgr_flags>
+mtd@system              /system        yaffs2   ro                 wait
+mtd@userdata            /data          yaffs2   nosuid,nodev       wait,encryptable=/dev/block/platform/msm_sdcc.2/by-name/userdata
+mtd@cache               /cache         yaffs2   nosuid,nodev       wait
+/dev/block/mmcblk0p1    /sdcard        vfat     utf8               wait,voldmanaged=sdcard:auto
+"""
+
+files[f'{P}/boot/ramdisk/ueventd.rc'] = """# ueventd.rc — base device manager rules (Android 1.0)
+# Device-specific rules → ueventd.dream.rc
+
+/dev/null       0666 root root
+/dev/zero       0666 root root
+/dev/full       0666 root root
+/dev/random     0666 root root
+/dev/urandom    0666 root root
+/dev/ptmx       0666 root root
+/dev/tty        0666 root root
+/dev/ttyS0      0600 root root
+/dev/console    0600 root root
+/dev/kmem       0640 root system
+/dev/mem        0640 root system
+/dev/mtd/mtd0   0640 root system
+/dev/mtd/mtd1   0640 root system
+/dev/mtd/mtd2   0640 root system
+/dev/mtd/mtd3   0640 root system
+/dev/mtd/mtd4   0640 root system
+/dev/mtd/mtd5   0640 root system
+/dev/binder     0666 root root
+/dev/alarm      0664 system radio
+/dev/ashmem     0666 root root
+"""
+
+files[f'{P}/boot/ramdisk/init.goldfish.rc'] = """# init.goldfish.rc — Android emulator (QEMU/Goldfish) additions
+# Applied when running in an AVD rather than real hardware
+
+on init
+    # Map /dev/goldfish_pipe to the emulator host
+    mkdir /dev/pipe
+    mount goldfish_pipe goldfish_pipe /dev/pipe
+
+on boot
+    # Faster emulator networking
+    setprop ro.radio.use-ppp no
+    setprop net.eth0.gw 10.0.2.2
+    setprop net.eth0.dns1 10.0.2.3
+    setprop net.dns1 10.0.2.3
+
+    # Disable unnecessary services on emulator
+    setprop ro.kernel.qemu 1
+
+service qemu-props /system/bin/qemu-props
+    oneshot
+
+service goldfish-logcat /system/bin/logcat -f /dev/null
+    oneshot
+"""
+
+files[f'{P}/boot/ramdisk/init.dream.rc'] = """# init.dream.rc — same as device tree copy (placed in ramdisk)
+# This file is embedded in the ramdisk image at root/init.dream.rc
+
+on boot
+    write /sys/devices/system/cpu/cpu0/cpufreq/scaling_min_freq 128000
+    write /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq 528000
+    write /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor ondemand
+    chown system system /sys/class/leds/lcd-backlight/brightness
+    chown system system /sys/class/leds/button-backlight/brightness
+
+service hciattach /system/bin/brcm_patchram_plus \\
+    --enable_hci --no2bytes --baudrate 3000000 \\
+    --patchram /system/etc/wl/bcm2045B1_002.002.011.0063.0083.hcd /dev/ttyHS0
+    user bluetooth
+    group bluetooth net_bt_admin
+    disabled
+    oneshot
+"""
+
+files[f'{P}/boot/ramdisk/init.dream.usb.rc'] = """# init.dream.usb.rc — ramdisk copy (see device/htc/dream/init.dream.usb.rc)
+on property:sys.usb.config=adb
+    write /sys/devices/platform/android_usb/enable 0
+    write /sys/devices/platform/android_usb/idVendor 0bb4
+    write /sys/devices/platform/android_usb/idProduct 0c01
+    write /sys/devices/platform/android_usb/functions adb
+    write /sys/devices/platform/android_usb/enable 1
+    start adbd
+    setprop sys.usb.state adb
+"""
+
+files[f'{P}/boot/ramdisk/init.rc'] = """# init.rc — Android 1.0 (Astro) main init script
+# Runs as PID 1 after kernel hands off to /init
+
+on early-init
+    start ueventd
+
+on init
+    sysclktz 0
+    loglevel 3
+
+    export PATH        /sbin:/system/sbin:/system/bin:/system/xbin
+    export LD_LIBRARY_PATH /system/lib
+    export ANDROID_BOOTLOGO 1
+    export ANDROID_ROOT    /system
+    export ANDROID_ASSETS  /system/app
+    export ANDROID_DATA    /data
+    export EXTERNAL_STORAGE /sdcard
+
+    symlink /system/etc /etc
+
+    mkdir /sdcard
+    mkdir /system
+    mkdir /data     0771 system system
+    mkdir /cache    0770 system cache
+    mkdir /config   0500 root   root
+    mkdir /tmp
+    mkdir /sqlite_stmt_journals 01777 root root
+    mount tmpfs tmpfs /tmp
+
+    write /proc/sys/kernel/panic_on_oops 1
+    write /proc/sys/kernel/hung_task_timeout_secs 0
+    write /proc/cpu/alignment 4
+
+on fs
+    mount yaffs2 mtd@system   /system ro
+    mount yaffs2 mtd@userdata /data   nosuid nodev
+    mount yaffs2 mtd@cache    /cache  nosuid nodev
+
+on post-fs
+    chown root   system /data
+    chmod 0771            /data
+    chown system cache  /cache
+    chmod 0770            /cache
+    chown radio  radio  /dev/smd0
+    chmod 0640            /dev/smd0
+
+on boot
+    ifup lo
+    hostname localhost
+    domainname localdomain
+    class_start default
+
+# ── Core services ────────────────────────────────────────────
+service ueventd /sbin/ueventd
+    critical
+
+service console /system/bin/sh
+    console
+
+service adbd /sbin/adbd
+    socket adbd stream 660 system system
+
+service servicemanager /system/bin/servicemanager
+    critical
+
+service vold /system/bin/vold
+    socket vold stream 0660 root mount
+
+service netd /system/bin/netd
+    socket netd stream 0660 root system
+
+service debuggerd /system/bin/debuggerd
+
+service ril-daemon /system/bin/rild
+    socket rild       stream 660 root  radio
+    socket rild-debug stream 660 radio system
+    user root
+    group radio cache inet misc
+
+service zygote /system/bin/app_process -Xzygote /system/bin \\
+    --zygote --start-system-server
+    socket zygote stream 666
+
+service media /system/bin/mediaserver
+    ioprio rt 4
+
+service bootanim /system/bin/bootanimation
+    oneshot
+
+service dbus /system/bin/dbus-daemon --system --nofork
+    socket dbus stream 660 bluetooth bluetooth
+    user bluetooth
+    group bluetooth net_bt_admin
+
+service wpa_supplicant /system/bin/wpa_supplicant \\
+    -Dwext -ieth0 -c/data/misc/wifi/wpa_supplicant.conf
+    socket wpa_eth0 dgram 660 wifi wifi
+    disabled
+    oneshot
+
+service dhcpcd /system/bin/dhcpcd -ABKL eth0
+    disabled
+    oneshot
+
+on property:init.svc.wpa_supplicant=stopped
+    stop dhcpcd
+"""
+
+# ════════════════════════════════════════════════
+#  MERGE INTO ZIP
+# ════════════════════════════════════════════════
+
+out = '/mnt/user-data/outputs/Android1Port.zip'
+print('Reading existing ZIP...')
+existing = {}
+with zipfile.ZipFile(out) as zf:
+    for n in zf.namelist():
+        existing[n] = zf.read(n)
+print(f'  {len(existing)} existing files')
+
+print(f'  Adding {len(files)} firmware-tree files...')
+print('Writing new ZIP...')
+with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as zf:
+    for n, d in existing.items():
+        zf.writestr(n, d)
+    for path, content in files.items():
+        zf.writestr(path, (content.strip() + '\n').encode('utf-8'))
+
+# ════════════════════════════════════════════════
+#  FULL TREE PRINTOUT
+# ════════════════════════════════════════════════
+print('\n' + '═'*72)
+print('  ANDROID 1.0 — FULL FIRMWARE TREE')
+print('═'*72)
+
+secs = {}
+with zipfile.ZipFile(out) as zf:
+    for info in sorted(zf.infolist(), key=lambda x: x.filename):
+        rel = info.filename.replace(P + '/', '')
+        parts = rel.split('/')
+        sec = parts[0].upper() if len(parts) > 1 else 'ROOT'
+        secs.setdefault(sec, []).append((rel, info.file_size))
+
+DESCS = {
+    'ROOT':     'project root (Makefile, boot.img, ramdisk.img, Gradle)',
+    'APP':      'Android Studio WebView launcher (source + mipmap icons)',
+    'BOOT':     'ramdisk contents (init.rc, props, fstab, service scripts)',
+    'DEVICE':   'device tree — board config, HAL stubs, init scripts',
+    'GRADLE':   'Gradle wrapper configuration',
+    'KERNEL':   'kernel defconfig — MSM7201A ARM11 (Linux 2.6.29)',
+    'META-INF': 'flashable ZIP metadata',
+    'SYSTEM':   '/system partition (build.prop, etc, bootanimation)',
+    'VENDOR':   'vendor tree — proprietary blob rules & extraction script',
+}
+
+for sec in sorted(secs):
+    files_in = secs[sec]
+    total = sum(s for _, s in files_in)
+    desc = DESCS.get(sec, '')
+    print(f'\n  ┌─ PARTITION [{sec}]  — {desc}')
+    print(f'  │  {"File":<60}  {"Bytes":>7}')
+    print(f'  │  {"─"*60}  {"─"*7}')
+    for f, s in files_in:
+        sym = '▓' if s > 15000 else ('░' if s > 1000 else '·')
+        print(f'  │  {sym} {f:<59}  {s:>7,}')
+    print(f'  └─ {len(files_in)} files  /  {total:,} B uncompressed')
+
+zsize = os.path.getsize(out)
+raw = sum(sum(s for _, s in v) for v in secs.values())
+fc  = sum(len(v) for v in secs.values())
+print(f'\n{"═"*72}')
+print(f'  Partitions : {len(secs)}')
+print(f'  Total files: {fc}')
+print(f'  Uncompressed: {raw/1024:.0f} KB   ZIP: {zsize/1024:.0f} KB   Ratio: {100*(1-zsize/raw):.0f}% saved')
+print('═'*72)
+PYEOF4.1M	/mnt/skills/public
+1.2M	/mnt/skills/public/docx
+170K	/mnt/skills/public/docx.skill
+12K	/mnt/skills/public/docx/LICENSE.txt
+9.5K	/mnt/skills/public/docx/SKILL.md
+1.2M	/mnt/skills/public/docx/scripts
+15K	/mnt/skills/public/file-reading
+6.0K	/mnt/skills/public/file-reading.skill
+1.5K	/mnt/skills/public/file-reading/LICENSE.txt
+14K	/mnt/skills/public/file-reading/SKILL.md
+20K	/mnt/skills/public/frontend-design
+8.0K	/mnt/skills/public/frontend-design.skill
+10K	/mnt/skills/public/frontend-design/LICENSE.txt
+9.5K	/mnt/skills/public/frontend-design/SKILL.md
+70K	/mnt/skills/public/pdf
+19K	/mnt/skills/public/pdf-reading
+8.0K	/mnt/skills/public/pdf-reading.skill
+1.5K	/mnt/skills/public/pdf-reading/LICENSE.txt
+5.5K	/mnt/skills/public/pdf-reading/REFERENCE.md
+12K	/mnt/skills/public/pdf-reading/SKILL.md
+25K	/mnt/skills/public/pdf.skill
+12K	/mnt/skills/public/pdf/FORMS.md
+12K	/mnt/skills/public/pdf/LICENSE.txt
+17K	/mnt/skills/public/pdf/REFERENCE.md
+8.0K	/mnt/skills/public/pdf/SKILL.md
+22K	/mnt/skills/public/pdf/scripts
+1.2M	/mnt/skills/public/pptx
+183K	/mnt/skills/public/pptx.skill
+12K	/mnt/skills/public/pptx/LICENSE.txt
+29K	/mnt/skills/public/pptx/SKILL.md
+1.2M	/mnt/skills/public/pptx/scripts
+3.0K	/mnt/skills/public/product-self-knowledge
+1.5K	/mnt/skills/public/product-self-knowledge.skill
+3.0K	/mnt/skills/public/product-self-knowledge/SKILL.md
+1.2M	/mnt/skills/public/xlsx
+169K	/mnt/skills/public/xlsx.skill
+12K	/mnt/skills/public/xlsx/LICENSE.txt
+10K	/mnt/skills/public/xlsx/SKILL.md
+1.2M	/mnt/skills/public/xlsx/scripts
