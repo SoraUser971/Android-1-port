@@ -1934,42 +1934,271 @@ print(f'  Partitions : {len(secs)}')
 print(f'  Total files: {fc}')
 print(f'  Uncompressed: {raw/1024:.0f} KB   ZIP: {zsize/1024:.0f} KB   Ratio: {100*(1-zsize/raw):.0f}% saved')
 print('═'*72)
-PYEOF4.1M	/mnt/skills/public
-1.2M	/mnt/skills/public/docx
-170K	/mnt/skills/public/docx.skill
-12K	/mnt/skills/public/docx/LICENSE.txt
-9.5K	/mnt/skills/public/docx/SKILL.md
-1.2M	/mnt/skills/public/docx/scripts
-15K	/mnt/skills/public/file-reading
-6.0K	/mnt/skills/public/file-reading.skill
-1.5K	/mnt/skills/public/file-reading/LICENSE.txt
-14K	/mnt/skills/public/file-reading/SKILL.md
-20K	/mnt/skills/public/frontend-design
-8.0K	/mnt/skills/public/frontend-design.skill
-10K	/mnt/skills/public/frontend-design/LICENSE.txt
-9.5K	/mnt/skills/public/frontend-design/SKILL.md
-70K	/mnt/skills/public/pdf
-19K	/mnt/skills/public/pdf-reading
-8.0K	/mnt/skills/public/pdf-reading.skill
-1.5K	/mnt/skills/public/pdf-reading/LICENSE.txt
-5.5K	/mnt/skills/public/pdf-reading/REFERENCE.md
-12K	/mnt/skills/public/pdf-reading/SKILL.md
-25K	/mnt/skills/public/pdf.skill
-12K	/mnt/skills/public/pdf/FORMS.md
-12K	/mnt/skills/public/pdf/LICENSE.txt
-17K	/mnt/skills/public/pdf/REFERENCE.md
-8.0K	/mnt/skills/public/pdf/SKILL.md
-22K	/mnt/skills/public/pdf/scripts
-1.2M	/mnt/skills/public/pptx
-183K	/mnt/skills/public/pptx.skill
-12K	/mnt/skills/public/pptx/LICENSE.txt
-29K	/mnt/skills/public/pptx/SKILL.md
-1.2M	/mnt/skills/public/pptx/scripts
-3.0K	/mnt/skills/public/product-self-knowledge
-1.5K	/mnt/skills/public/product-self-knowledge.skill
-3.0K	/mnt/skills/public/product-self-knowledge/SKILL.md
-1.2M	/mnt/skills/public/xlsx
-169K	/mnt/skills/public/xlsx.skill
-12K	/mnt/skills/public/xlsx/LICENSE.txt
-10K	/mnt/skills/public/xlsx/SKILL.md
-1.2M	/mnt/skills/public/xlsx/scripts
+PYEOFpython3 << 'PYEOF'
+import zipfile, struct, gzip, hashlib, io, os
+
+PAGE  = 2048
+MTIME = 0x4A91B6C0   # Sep 25 2008 — Android 1.0 era
+P     = 'Android1Port'
+
+# ═══════════════════════════════════════════════
+#  CPIO newc BUILDER
+# ═══════════════════════════════════════════════
+
+def pad4(n):
+    return (4 - n % 4) % 4
+
+def cpio_hdr(ino, mode, uid, gid, nlink, mtime, fs, ns):
+    return ('070701' +
+            f'{ino:08X}{mode:08X}{uid:08X}{gid:08X}' +
+            f'{nlink:08X}{mtime:08X}{fs:08X}'         +
+            f'{0:08X}{1:08X}'   +   # devmajor / devminor
+            f'{0:08X}{0:08X}'   +   # rdevmajor / rdevminor
+            f'{ns:08X}{0:08X}'      # namesize / check
+           ).encode('ascii')        # → exactly 110 bytes
+
+def cpio_entry(ino, mode, name, data=b'', uid=0, gid=0):
+    nb  = name.encode('ascii') + b'\x00'
+    ns  = len(nb)
+    fs  = len(data)
+    nl  = 2 if (mode & 0xF000) == 0o040000 else 1
+    hdr = cpio_hdr(ino, mode, uid, gid, nl, MTIME, fs, ns)
+    # header + name, 4-byte aligned
+    block = hdr + nb + b'\x00' * pad4(110 + ns)
+    # data, 4-byte aligned
+    if fs:
+        block += data + b'\x00' * pad4(fs)
+    return block
+
+def build_cpio(entries):
+    out = b''
+    for i, (name, mode, data, uid, gid) in enumerate(entries, 1):
+        out += cpio_entry(i, mode, name, data, uid, gid)
+    out += cpio_entry(0, 0, 'TRAILER!!!')   # end-of-archive record
+    return out
+
+def gzip_compress(data):
+    buf = io.BytesIO()
+    with gzip.GzipFile(fileobj=buf, mode='wb', mtime=MTIME, compresslevel=9) as gz:
+        gz.write(data)
+    return buf.getvalue()
+
+# ═══════════════════════════════════════════════
+#  KERNEL STUB  (ARM code + banner, 64 KB)
+# ═══════════════════════════════════════════════
+
+def mk_kernel():
+    # Minimal ARM boot sequence header
+    code = struct.pack('<8I',
+        0xE59FF014,  # LDR PC, [PC, #20]   — branch to entry
+        0x016F2818,  # Linux ARM boot magic
+        0x20008000,  # kernel load address
+        0x00010000,  # kernel size placeholder
+        0x00000000,
+        0x00000000,
+        0xE1A00000,  # MOV R0, R0  (NOP)
+        0xEAFFFFFE,  # B .          (infinite loop)
+    )
+    banner = (
+        b'\r\n'
+        b'[    0.000000] ANDROID 1.0 KERNEL STUB\r\n'
+        b'[    0.000000] ========================================\r\n'
+        b'[    0.000000] Machine       : HTC Dream (trout)\r\n'
+        b'[    0.000000] SoC           : Qualcomm MSM7201A ARM11\r\n'
+        b'[    0.000000] CPU clock     : 528 MHz\r\n'
+        b'[    0.000000] Architecture  : ARMv5TE, little-endian\r\n'
+        b'[    0.000000] Linux version : 2.6.29-00054-ge8bf8d4\r\n'
+        b'[    0.000000] Memory        : 192 MB LPDDR\r\n'
+        b'[    0.000000] Flash         : 256 MB NAND (YAFFS2)\r\n'
+        b'[    0.000000] Display       : 320x480 HVGA TFT-LCD\r\n'
+        b'[    0.000000] STUB NOTE     : Replace with real kernel from\r\n'
+        b'[    0.000000]                 github.com/htc-msm7k/'
+        b'android_kernel_htc_msm\r\n'
+        b'[    0.001000] Booting Linux...\r\n\x00'
+    )
+    return (code + banner).ljust(65536, b'\x00')   # pad to 64 KB
+
+# ═══════════════════════════════════════════════
+#  SHA-1 ID  (mkbootimg algorithm)
+# ═══════════════════════════════════════════════
+
+def compute_id(kernel, ramdisk):
+    h = hashlib.sha1()
+    h.update(kernel);               h.update(struct.pack('<I', len(kernel)))
+    h.update(ramdisk);              h.update(struct.pack('<I', len(ramdisk)))
+    return h.digest() + b'\x00' * 12   # SHA-1 (20 B) + padding → 32 B
+
+# ═══════════════════════════════════════════════
+#  BOOT.IMG PACKER  (ANDROID! format)
+# ═══════════════════════════════════════════════
+
+def mk_bootimg(kernel, ramdisk):
+    ksz  = len(kernel)
+    rsz  = len(ramdisk)
+    name = b'htc_dream\x00\x00\x00\x00\x00\x00\x00'   # 16 B
+    cmd  = b'no_console_suspend=1 console=null quiet\x00'
+    cmd  += b'\x00' * (512 - len(cmd))                 # 512 B
+    ids  = struct.unpack('<8I', compute_id(kernel, ramdisk))
+
+    hdr = struct.pack('<8sIIIIIIIIII16s512s8I',
+        b'ANDROID!',
+        ksz,  0x20008000,    # kernel size / addr
+        rsz,  0x21000000,    # ramdisk size / addr
+        0,    0x20F00000,    # second  size / addr
+        0x20000100, PAGE,    # tags_addr / page_size
+        0, 0,                # unused[2]
+        name, cmd, *ids)
+
+    # Round every section up to full pages
+    def pg(data):
+        pad = (-len(data)) % PAGE
+        return data + b'\x00' * pad
+
+    return pg(hdr) + pg(kernel) + pg(ramdisk)
+
+# ═══════════════════════════════════════════════
+#  READ INIT SCRIPTS FROM EXISTING ZIP
+# ═══════════════════════════════════════════════
+
+ZIP = '/mnt/user-data/outputs/Android1Port.zip'
+print('Reading init scripts from ZIP...')
+init_scripts = {}
+with zipfile.ZipFile(ZIP) as zf:
+    pfx = f'{P}/boot/ramdisk/'
+    for n in zf.namelist():
+        if n.startswith(pfx):
+            fname = n[len(pfx):]
+            if fname:
+                init_scripts[fname] = zf.read(n)
+print(f'  {len(init_scripts)} scripts:')
+for f in sorted(init_scripts): print(f'    {f}  ({len(init_scripts[f])} B)')
+
+# ═══════════════════════════════════════════════
+#  ASSEMBLE RAMDISK CPIO
+# ═══════════════════════════════════════════════
+
+# Minimal ARM stub binary: NOP + infinite loop + signature
+ARM = struct.pack('<4I', 0xE1A00000, 0xEAFFFFFE, 0xDEADBEEF, 0x00000000)
+
+D  = 0o040755   # directory
+F  = 0o100644   # regular file
+X  = 0o100755   # executable
+LN = 0o120777   # symlink
+
+#  (name,              mode,  data,            uid,  gid)
+entries = [
+    ('.',              D,     b'',             0,    0),
+    ('dev',            D,     b'',             0,    0),
+    ('proc',           D,     b'',             0,    0),
+    ('sys',            D,     b'',             0,    0),
+    ('system',         D,     b'',             0,    0),
+    ('data',         0o040771, b'',          1000, 1000),
+    ('cache',        0o040770, b'',          1000, 2001),
+    ('sdcard',       0o040777, b'',             0,    0),
+    ('tmp',            D,     b'',             0,    0),
+    ('sbin',           D,     b'',             0,    0),
+    # Binaries
+    ('init',           X,     ARM,             0,    0),
+    ('sbin/adbd',      X,     ARM,             0,    0),
+    # Symlinks
+    ('sbin/ueventd',   LN,    b'/init',        0,    0),
+    ('etc',            LN,    b'/system/etc',  0,    0),
+]
+
+# Append init scripts read from ZIP
+for fname in sorted(init_scripts):
+    mode = X if fname == 'init' else F
+    entries.append((fname, mode, init_scripts[fname], 0, 0))
+
+print(f'\nBuilding CPIO archive ({len(entries)} entries + TRAILER)...')
+cpio_raw  = build_cpio(entries)
+print(f'  CPIO uncompressed : {len(cpio_raw):,} B')
+ramdisk   = gzip_compress(cpio_raw)
+print(f'  Ramdisk (gzip-9)  : {len(ramdisk):,} B')
+
+# ═══════════════════════════════════════════════
+#  BUILD KERNEL STUB
+# ═══════════════════════════════════════════════
+print('\nBuilding kernel stub...')
+kernel = mk_kernel()
+print(f'  Kernel : {len(kernel):,} B  ({len(kernel)//PAGE} pages × {PAGE} B/page)')
+
+# ═══════════════════════════════════════════════
+#  PACK BOOT.IMG
+# ═══════════════════════════════════════════════
+print('\nPacking boot.img...')
+bootimg = mk_bootimg(kernel, ramdisk)
+sha_id  = compute_id(kernel, ramdisk)
+
+# Sanity checks
+assert bootimg[:8]                     == b'ANDROID!',    'magic'
+assert struct.unpack_from('<I',bootimg, 8)[0] == len(kernel),  'kernel_size'
+assert struct.unpack_from('<I',bootimg,16)[0] == len(ramdisk), 'ramdisk_size'
+assert struct.unpack_from('<I',bootimg,36)[0] == PAGE,         'page_size'
+print('  All header fields verified ✓')
+
+# ═══════════════════════════════════════════════
+#  UPDATE ZIP
+# ═══════════════════════════════════════════════
+print('\nUpdating ZIP...')
+existing = {}
+with zipfile.ZipFile(ZIP) as zf:
+    for n in zf.namelist():
+        if not n.endswith('/boot.img') and not n.endswith('/ramdisk.img'):
+            existing[n] = zf.read(n)
+
+with zipfile.ZipFile(ZIP, 'w', zipfile.ZIP_DEFLATED) as zf:
+    for n, d in existing.items():
+        zf.writestr(n, d)
+    zf.writestr(f'{P}/boot.img',    bootimg)
+    zf.writestr(f'{P}/ramdisk.img', ramdisk)
+
+# ═══════════════════════════════════════════════
+#  HEADER DUMP  (like abootimg -i)
+# ═══════════════════════════════════════════════
+ksz = len(kernel); rsz = len(ramdisk)
+kpg = ksz // PAGE; rpg = (rsz + PAGE - 1) // PAGE
+
+print('\n' + '═'*62)
+print('  boot.img — ANDROID! boot image dump')
+print('═'*62)
+print(f'  magic        = {bootimg[:8]}')
+print(f'  kernel_size  = {ksz:,} B  ({kpg} pages)')
+print(f'  kernel_addr  = 0x{struct.unpack_from("<I",bootimg,12)[0]:08X}')
+print(f'  ramdisk_size = {rsz:,} B  ({rpg} pages)')
+print(f'  ramdisk_addr = 0x{struct.unpack_from("<I",bootimg,20)[0]:08X}')
+print(f'  second_size  = {struct.unpack_from("<I",bootimg,24)[0]}')
+print(f'  second_addr  = 0x{struct.unpack_from("<I",bootimg,28)[0]:08X}')
+print(f'  tags_addr    = 0x{struct.unpack_from("<I",bootimg,32)[0]:08X}')
+print(f'  page_size    = {struct.unpack_from("<I",bootimg,36)[0]}')
+print(f'  name         = "{bootimg[48:64].rstrip(b"\\x00").decode()}"')
+print(f'  cmdline      = "{bootimg[64:576].rstrip(b"\\x00").decode()}"')
+print(f'  id  (SHA-1)  = {sha_id[:20].hex()}')
+
+print(f'\n── Page layout ─────────────────────────────────────────')
+print(f'  page  0           : header           ({PAGE} B)')
+print(f'  pages 1–{kpg:<2}         : kernel stub     ({ksz//1024} KB, ARM NOP+banner)')
+print(f'  pages {kpg+1}–{kpg+rpg:<2}        : ramdisk         ({rsz} B compressed CPIO)')
+print(f'  total             : {len(bootimg)//PAGE} pages  =  {len(bootimg):,} B  =  {len(bootimg)//1024} KB')
+
+print(f'\n── Ramdisk CPIO entries ─────────────────────────────────')
+print(f'  {"Entry":<26}  {"Mode":<10}  {"Size":>7}')
+print(f'  {"─"*26}  {"─"*10}  {"─"*7}')
+for name, mode, data, uid, gid in entries:
+    mstr = oct(mode)
+    if   (mode & 0xF000) == 0o040000: kind = 'dir'
+    elif (mode & 0xF000) == 0o120000: kind = 'symlink'
+    else:                              kind = 'file'
+    dstr = f'{len(data)} B' if data else '—'
+    if isinstance(data, bytes) and kind == 'symlink':
+        dstr = f'→ {data.decode()}'
+    print(f'  {name:<26}  {mstr:<10}  {dstr:>7}')
+print(f'  TRAILER!!!                 (end-of-archive)')
+
+total_zip = os.path.getsize(ZIP)
+print(f'\n{"═"*62}')
+print(f'  boot.img   : {len(bootimg)//1024} KB')
+print(f'  ramdisk.img: {rsz} B')
+print(f'  ZIP total  : {total_zip//1024} KB')
+print('═'*62)
+PYEOF
